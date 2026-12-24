@@ -12,7 +12,7 @@ public static class PlaceholderMu
 {
     // PartToolsLib.EntryType values
     const int ChildTransformEnd = 1, MeshFilter = 7, MeshRenderer = 8, Materials = 10;
-    const int MeshStart = 13, MeshVerts = 14, MeshUV = 15, MeshNormals = 17, MeshTriangles = 19, MeshEnd = 22;
+    const int MeshStart = 13, MeshVerts = 14, MeshUV = 15, MeshNormals = 17, MeshTriangles = 19, MeshEnd = 22, BoxCollider2 = 28;
 
     static readonly List<float[]> verts = new List<float[]>(), norms = new List<float[]>();
     static readonly List<int>[] tris = { new List<int>(), new List<int>(), new List<int>() };
@@ -73,6 +73,11 @@ public static class PlaceholderMu
             w.Write("placeholder");
             w.Write("AblativeDecalPlaceholder");    // root transform
             foreach (float f in new float[] { 0, 0, 0, 0, 0, 0, 1, 1, 1, 1 }) w.Write(f); // position, rotation, scale
+
+            // 1.13: every KSP part has a collider (Part.collider); FAR waits forever for the shape of one without (no lift and drag
+            // for the whole vessel). 1 cm, inside the tiles: FAR then takes it for the part's shape. Off on the live part.
+            w.Write(BoxCollider2); w.Write(false); // no trigger; size, center
+            foreach (float f in new float[] { 0.01f, 0.01f, 0.01f, 0, -0.005f, 0 }) w.Write(f);
 
             w.Write(MeshFilter);
             w.Write(MeshStart); w.Write(verts.Count); w.Write(tris.Length);

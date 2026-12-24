@@ -2,6 +2,112 @@ Language: **English** | [Deutsch](CHANGELOG.de.md)
 
 # Changelog
 
+## 1.13.0 (2026-12-24)
+
+Tile a whole craft in a few clicks, shields at a fifth of the weight, working lift and drag with FAR, and covers for capsules. Older crafts and saves still load and are converted automatically.
+
+- **Auto-tile and the new tile window:**
+  - **Auto-tile** finds the exposed underside of hull and wings and adds all shields in one step. Untick parts you want to keep bare; Ctrl+Z removes all new shields at once.
+  - **Automatic**, **Hangar floor** and **Reverse** choose the protected side. Symmetric parts get matching shields, upright rockets are tiled along one side, and fins below the belly get tiles on both sides.
+  - **Edit shields** changes one shield, its **Symmetry** group, the **Same type**, **All shields** or any selection you tick. This replaces the old buttons that copied settings to the whole craft.
+  - **Presets** can be saved, shared through the clipboard and set as the default for new shields.
+  - The right-click menu is shorter: pattern, tile type, tile size, thickness, carbon edge, wrap angle and covered height. **Open heat tile window** leads to the rest.
+- **Weight and ablator:**
+  - Shields weigh about a fifth: 10 m² at 25 mm is 53.5 kg instead of 270 kg. The protection per m² is unchanged.
+  - **Ablator capacity** (5 to 100 %) trades heat reserve for mass, per shield or for the whole craft. The default is 100 %.
+  - For modders: `unitsPerCubicMeter` is now 150 (was 1000), and the new `ablatorEfficiency` (6.666667) makes up for it. Check patches that set only `unitsPerCubicMeter`.
+- **Aerodynamics:**
+  - Fixed crafts with shields having no lift and no drag in FAR (issue #2).
+  - With FAR installed, cargo bay doors are recognised as doors, so their tiles move with them.
+  - In stock aerodynamics the shield part adds no drag or body lift of its own, and its tiles no longer enlarge the procedural drag cubes of covered parts.
+  - **Log lift and control surfaces** in the flight menu writes the state of all lifting surfaces to KSP.log.
+- **Visual-only version (optional):**
+  - Copy `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData` (needs ModuleManager). Shields then have no ablator, no cost and no protection, but still glow and weather. KSP counts at least 0.1 kg per part.
+  - Crafts work with both versions. Delete the folder to get working shields back.
+- **Cockpits and capsules:**
+  - New ready-made covers for the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can, for the stock and ReStock models. The tiles run in rings around the capsule; windows and hatch stay clear.
+  - These capsules also offer **Edge style** (**Shuttle RCC** or **Classic**), and their tile size, joint and thickness stay adjustable.
+  - Mk1 cockpit: the whole black part of the nose is now RCC. Mk2 cockpit: bare spots ahead of the windshield and at the rear corner are closed, and the cut-outs around the RCS nozzles are round.
+  - Mk3 cockpit: cleaner RCC frame around the white insert, and the round docking face at the front stays free.
+- **Windows and hatches:**
+  - Tiles now reach right up to the window frame and leave the whole frame clear. The white strips between neighbouring windows are gone.
+  - The carbon edge runs straight below a row of windows.
+  - For modders: `WindowKeepOuts.cfg` accepts window outlines (`WINDOW { outline = ... }`) and doors (`HATCH { center size }`).
+- **Wings and control surfaces:**
+  - RCC wraps around free wing edges and tips onto the opposite side, including the free section next to a partly attached wing.
+  - Slanted fins and their rudders are both tiled on the outside. Elevons and canards are tiled on top as well if **Max wrap angle** reaches that far.
+  - Fixed black triangles at wing tips and dark notches along the hinge line of the Shuttle rudder.
+  - Where wing panels meet at a kink or a fin stands on a wing, RCC closes the corner completely and the tiles follow right behind it. Such corners used to show crumbled bits of both.
+  - Small fins: the tip gets its RCC, and no RCC band runs across the hinge of a built-in rudder any more.
+  - An airbrake with a shield placed directly on it gets a closed skin instead of crumpled tiles.
+  - **Covered height** below 100 % no longer cuts a bare wedge out of tapered wings, fins and rudders: the side facing the shield is always tiled in full, only the edges and the far side are cut.
+- **Carbon edge (RCC):**
+  - New setting **Auto**, **On** or **Off**. Auto measures the part and uses RCC on fixed wings and fins.
+  - The edge continues across stacked parts and up to parts attached at a wing edge, with clean corners on adapters.
+  - Smoother highlights, and no more dark wedges or black holes beside the edge.
+  - The edge along the side of a tank is no longer missing or broken into pieces when a wing or fin sits within about 25 cm of it.
+- **Hull, nose cones and tanks:**
+  - **Hull form** on **Auto** measures the part and picks a smooth cylinder or the exact mesh.
+  - Pointed nose and tail cones have their own layout: hexagons as on Starship, squares as on the X-37B. The tiles go all the way around the tip, with or without RCC.
+  - Round radial tanks (such as Stratus-V, Dumpling and Baguette) get a closed skin with the tile pattern.
+  - The upper tile border sits at the same height on cones, adapters and tanks.
+  - Bright gaps between fuselage parts are closed, and dark joint material fills the gaps under the tiles. Mk3 cargo bays have a continuous outer skin, with the ribs inside left bare.
+- **Attached parts:**
+  - Lights, batteries, RCS blocks, ladders, landing legs and similar parts are cut out of the tiles cleanly. Parts you add later sit on top of the tiles instead of sinking in.
+  - Fixed solar panels are tiled and keep making power. Turn this off with **Fixed solar panels**; vessels already in flight keep their old shield.
+  - Landing gear pods under wings and intakes at the end of a stack are tiled too. Intake openings stay clear, and tiles taper towards the lip of radial intakes.
+- **Glow and weathering:**
+  - The glow is now orange instead of lemon yellow, with softer joints, and hot tiles cast a soft halo. `glowBloom = 0` turns the halo off.
+  - Large crafts now glow like small ones. KSP counts parts behind other parts as shaded, and those zeros pulled the tile temperature of long spaceplanes down until their belly stayed dark for minutes, or for the whole reentry.
+  - The whole underside glows equally bright at any temperature and fades out softly over the flanks; the top stays dark. The `emissive` key of texture configs is gone, tiles need no glow texture any more. Before, single tiles and ragged darker patches on round hulls stood out, and on hot crafts the top glowed too.
+  - Tiles cool four times as fast as they heat up. They no longer glow for almost a minute in vacuum or freeze mid-glow in time warp.
+  - Every reentry that makes the tiles glow now leaves visible marks, even on large shields that use little ablator. The lee side stays clean.
+  - With Firefly, whole rectangles of a wing no longer stay dark in the plasma glow.
+  - Soot streaks and shields no longer flicker with temporal anti-aliasing (Scatterer).
+- **Performance:**
+  - **Editor:** much smoother, on slower PCs too. A large shield is ready about 40 % sooner and placing it no longer stutters. Auto-tile, redo and loading a tiled craft take less than half the time and no longer freeze for seconds because of the tiles. Looks, mass and protection are unchanged.
+  - **Flight:** loading into flight is 2 to 3.5 times as fast: 9.4 s instead of 19.4 s for a Learstar with 16 shields, 9.5 s instead of 33.0 s for the Dynawing (one test PC). Shields rebuild in the background, so losing tiles in flight no longer freezes the game for 1 to 2 seconds.
+  - **Colliders:** the tiles have far fewer of them in flight, 285 instead of 1550 on the Dynawing, and one round of KSP's collision bookkeeping takes 4 ms instead of 66 ms.
+- **Other fixes:**
+  - In flight, tiles are only there to be clicked; the hull below them is what is solid. Kerbals no longer stand in the air beside a swept wing, tiles no longer block a hatch, and in a crash the hull takes the hit.
+  - The tiles on the closed shield of the `dockingPort1` docking port are no longer badly stretched.
+  - Mirrored copies get the mirrored pattern angle.
+  - The editor no longer shifts wings and control surfaces onto the tiles when you attach them.
+  - Engine plumes of the Waterfall mod are no longer tiled as if they were hull (issue #4).
+  - No more error when you put down the first part of a new craft with the tile window open.
+  - Launching a few seconds after auto-tiling no longer sends the shields off with almost no ablator.
+  - Shields thicker than about 0.27 m no longer have a negative price once their ablator is removed.
+- **Known limits:**
+  - A shield placed directly on an engine, landing gear or radiator does not look good. Folding solar panels, rover wheels, fixed gear and landing legs stay bare, and Auto-tile skips fairings and round radial tanks.
+  - The carbon edge has a step where the Mk1 crew cabin meets the Mk1 fuselage, and where the ready-made Mk1 and Mk3 cockpit covers meet a tank.
+  - Small bare spots remain on `MK1IntakeFuselage`, `mk3CargoRamp`, at the foot of `rocketNoseConeSize3` and where `mk2Fuselage` meets `dockingPort1`.
+  - The shield covers the belly hatch of the Mk3 crew cabin and one belly hatch of the Mobile Processing Lab by default. **Keep hatches clear** changes that.
+
+## 1.12.1 (2026-11-24)
+
+- **Contour-Hugging Convex Prism Colliders (`ColliderHull.cs`, `TileBuilder.cs`, `CoverMesh.cs`, `ModuleAblativeDecal.cs`):**
+  - Replaced rectangular collider boxes with contour-hugging convex `MeshCollider` prisms (`ColliderHull`) extruded from simplified 2D tile/skin outlines (`<= 24` ring vertices, PhysX-safe `<= 255` triangles) with automatic concave patch splitting across normal/depth clusters — applied to regular tile covers, `RunSkin` glued fins/elevons/airbrakes/intakes, AND pre-baked cockpit covers (`CoverMesh` v3, backwards-compatible with v1/v2).
+  - Flight tile colliders are routed to each body's actual transform (`Box.Owner`), use tight prism hull bounds for landing-gear overlap checks (`OnGear`), and skip cargo-bay doors, shielded docking-port doors, and landing gear so animated doors, wing-top gear bays, and bay interiors stay 100 % unobstructed.
+- **Fixed Hull Coverage, Adapter, Bicoupler, Airbrakes & Shielded Docking Port (`TileBuilder.cs`, `ModuleAblativeDecal.cs`):**
+  - Added `TileBuilder.CargoBayInnerFace()` filtering for hollow `ModuleCargoBay` parts, dropping inward-facing cavity walls, door linings, door-seam thickness faces, and interior end bulkheads so raising `Max wrap` / `Cover height` never places stray tiles inside the cargo bay.
+  - Fixed `adapterEngines` (Mk3 Engine Mount) via `TileBuilder.RecessedNodeCut`, `adapterSize3-Mk3` wrap-line loft spikes/disconnected beaks via iterative `TrimWrapSlivers`, `mk2_1m_Bicoupler` colliding-front barrel gaps via interior-void filling, airbrake panel coverage, landing-gear wing-top clipping (`OnFarSide`), and `dockingPort1` closed dome skin coverage.
+- **Flags & Conformal Decals Lifted Cleanly onto Tiles (`ModuleAblativeDecal.cs`):**
+  - Stock flags and Conformal Decals attached over tiled hulls or large cockpit RCC/ceramic caps automatically lift cleanly onto the tile tops (idempotent across thickness increases/decreases, and drop back cleanly to the hull if tiles shrink away).
+- **Space Shuttle RCC & Stealth Carbon Borders, Smoothed Edges & 360° Wing Wrap (`TileBuilder.cs`, `SurfaceIndex.cs`, `TileHost.cs`, `ModuleAblativeDecal.cs`, `make-rcc-textures.ps1`):**
+  - Added toggleable **RCC carbon border** (`carbonBorder`) with full PBR (`_MET`, `_NRM`, `RccGlow`): authentic Space Shuttle SiC-graphite RCC with T-seals for Square tiles (`RccSquare`) and stealth 2×2 diagonal twill carbon-composite with 60° chamfered seams for Hex tiles (`RccHex`).
+  - **Full-edge 360° wing wrap & smoothed curved-hull RCC:** RCC on wings, fins, and strakes wraps seamlessly over the rounded leading-edge apex onto the upper bevel without seam steps; curved nose cones (`rocketNoseConeSize3`, `rocketNoseCone_v2`/`v3`, small cones) smooth wrap-line staircases into crisp, continuous RCC borders without protruding wedges; internal wing/fuselage/elevon seams, open windows, hatches, hinges, RCS blocks, and `mk2DockingPort` seams stay cleanly suppressed.
+  - **Major editor & collider speed-ups:** Cached neighbor meshes across tile-setting changes, bounded neighbor indexing to 2.6 m around the parent hull, added coarse-to-fine edge sampling, targeted neighbor notifications, and 2D grid-bucketed collider coverage checks.
+- **Cockpit Covers: Solid Mk1 RCC Nose Tip, Clean Mk3 Strip, Unstretched UVs, Exact-Mesh RCC Unlock & v3 Covers (`CockpitEdgeBuilder.cs`, `CockpitCover.cfg`, `CoverMesh.cs`, `TileHost.cs`, `ModuleAblativeDecal.cs`):**
+  - Closed the `Mark1Cockpit` sharp nose tip cleanly in solid smooth RCC (`PLANE { ceramic = true }`), fixed `EmitCeramicShell` UVs on `Mark1Cockpit` and `mk2Cockpit_Standard`, and switched cockpit caps to uniform cap glow (`FlatGlow`) without mutating the shared wing `RccGlow` texture.
+  - Replaced `mk3Cockpit_Shuttle`'s nosecap ceramic with a clean, handcrafted 0.14 m beveled RCC border strictly along the tile-to-white-hull edge with zero belly blobs, zero Hex nose holes, and zero dark blotches on the front strip.
+  - Added **Edge style** (`Shuttle RCC` / `Classic`) PAW toggle for all three cockpits, upgraded `CoverMesh` to v3 (with convex prism colliders), re-baked all 8 pre-made cockpit `.bin` covers, and unlocked **RCC** / **Smooth hull** immediately when toggling **Cockpit shape** off (`exact mesh` mode) without PAW layout jumps.
+- **Smart Auto-Predict (Including Alt-Copy) (`PartPredictor.cs`, `ModuleAblativeDecal.cs`):**
+  - Automatically predicts **RCC** ON strictly for wings, fins, and strakes (OFF on tanks, fuselages, adapters, elevons, bays, and cockpits) and **Smooth cylinder** strictly for genuine uniform cylindrical hulls (automatically OFF on adapters, cones, Mk2/Mk3, and boxy/octagonal parts) — including when Alt-copying decals between parts.
+- **Calibrated Reentry Weathering & Zero Leeward Weathering (`ReentryWeathering.cs`, `ModuleAblativeDecal.cs`):**
+  - Reduced single-reentry weathering intensity by ~31–35 % (continuing to build naturally over 3+ reentries) and eliminated leeward/cold-side weathering: surfaces facing away from the reentry airflow or decals that never experienced ablative heating stay 100 % clean (0 % weathering) while heated neighboring panels remain seamless across seams.
+- **Fine-Tuning PAW Group Open by Default (`ModuleAblativeDecal.cs`):**
+  - The **Fine tuning** (`ablatorFine`) right-click menu group now starts expanded by default and remains manually collapsible.
+
 ## 1.12.0 (2026-11-23)
 
 - **Starship-Style Curved-Hull Cross-Flow Streaks (`TileHost.cs`, `ModuleAblativeDecal.cs`):**

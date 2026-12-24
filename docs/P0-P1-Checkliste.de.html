@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KSP · P0 und P1 prüfen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f5;color:#16293a;font:16px/1.48 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:24px}header{padding:16px 0}h1,h2,h3,p{margin:0 0 .6rem}h1{font-size:clamp(24px,4vw,35px);line-height:1.15}h2{font-size:21px;margin-top:32px}h3{font-size:17px;margin:0}
+.eyebrow{font-weight:750;color:#076a69;letter-spacing:.12em;font-size:12px}
+article,aside{background:white;border:1px solid #d5dee6;border-radius:12px;padding:17px 20px;margin:10px 0}aside{background:#112f43;color:white}aside p:last-child{margin:0}
+nav,.heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}nav{position:sticky;top:0;z-index:1;padding:12px 0;background:#eef2f5;border-bottom:1px solid #cbd6df}
+nav div{display:flex;gap:6px;flex-wrap:wrap}button,select,textarea{font:inherit;border-radius:7px;padding:6px 9px;background:white;color:inherit;border:1px solid #bbcbd7;font-size:14px}
+button,select{cursor:pointer}button[aria-pressed=true],#save{background:#076a69;border-color:#076a69;color:white}
+output{font-weight:650;font-size:14px}textarea{width:100%;display:block;resize:vertical;min-height:36px}textarea:focus{min-height:76px}h3 span,em{font:700 13px ui-monospace,monospace;margin-right:10px;color:#086a66}
+em{background:#d0e6e5;padding:4px 7px;border-radius:6px}p{overflow-wrap:anywhere}article p{margin:9px 0}.expect{color:#24485d}.expect b{color:#076a69;margin-right:6px}article[data-status="1"]{border-left:5px solid #147963}article[data-status="2"]{border-left:5px solid #af3b20}
+article[data-status="2"] select{background:#ffebe4;color:#852d1d}code{font-size:14px;overflow-wrap:anywhere}footer{padding:24px 0}#store{font-size:13px;color:#486274;margin-top:9px}
+@media(max-width:600px){main{padding:12px}article{padding:12px}h3{max-width:70%}nav{position:static}h2{font-size:19px}}
+@media print{body,aside{background:white;color:black}article,aside{break-inside:avoid}nav,#store,#empty{display:none}main{padding:0}h2{break-after:avoid}textarea{border:0;border-bottom:1px solid #bbb}}
+</style>
+<main>
+<header><p class="eyebrow">KSP 1.12.5 · ABLATORDECALS · P0 / P1</p>
+<h1>Kacheln und Flugverhalten prüfen</h1>
+<p>Spielstand <b>Heatshield test</b> in <code>F:\Benutzer\Dokumente\science test</code>. Beginne mit den 13 Kernprüfungen. Für die vollständige Prüfung gibt es 24 Punkte. Verwende Kopien der Entwürfe.</p></header>
+<aside>
+<p><b>SPH · P1 - Kachelpruefstand</b> &nbsp; Beginne hier mit der Sichtprüfung. In der Mitte sitzt das Mk3-Cockpit, unter den Deltaflügeln sitzen Mk1 und Mk2. An den seitlichen Tanks findest du die kleinen Finnen, außen die gepfeilten Flügel mit je zwei Elevons. Der Prüfstand hat keinen Antrieb.</p>
+<p><b>SPH · P0 - Learstar 00, 25 und 100</b> &nbsp; Nutze die drei vorbereiteten Kopien für den Flugvergleich. 00 hat keine Schilde, 25 und 100 haben je 16 Schilde mit der angegebenen Ablator-Kapazität in Prozent. Du kannst die Schritte zum Erstellen der Varianten überspringen.</p>
+<p><b>SPH · tes objekt.</b> &nbsp; Mk3-Cockpit, Deltaflügel, beide Radialeinlässe, Mk2- und Mk3-Laderaum, Rampe und Fahrwerk. Nur für die Sichtprüfung. Die Datei heißt <code>tes objekt_.craft</code>.</p>
+<p><b>VAB · Learstar A1 shield</b> &nbsp; Mk2, gepfeilte Flügel, Elevons und 23 Schilde. Die ähnlich benannte Learstar im SPH hat bereits zwei Schilde und ist keine ungeschützte Referenz.</p>
+<p><b>VAB · Dynawing</b> &nbsp; Mk3, Flügelübergänge und große Bucht mit Nutzlast.</p>
+</aside>
+<nav aria-label="Prüfungen filtern"><div><button data-mode="short">Kernprüfungen</button><button data-mode="all">Alle</button><button data-mode="open">Offen</button><button data-mode="bad">Fehler</button></div><output id="progress" aria-live="polite"></output><button id="save">Protokoll speichern</button></nav>
+<p id="store">Die Notizen bleiben in diesem Browser. Speichere das Protokoll vor dem Schließen als Textdatei.</p>
+<noscript>Für die Filter und den Export öffne die Datei mit aktiviertem JavaScript. Alle Prüfpunkte sind unten lesbar.</noscript>
+<p id="empty" hidden>Keine Einträge für diesen Filter.</p>
+<section><h2><em>Start</em>Vorbereiten</h2>
+<article data-key="1" id="t1">
+<div class="heading"><h3><span>01</span>Kopie und Ausgangszustand</h3><select aria-label="Ergebnis 1"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Lade die KSP-Kopie „science test“ nach einem Neustart. Öffne „Heatshield test“ und speichere das gewählte Schiff unter einem neuen Namen. Warte nach jeder Änderung, bis sich die Kachelanzahl stabilisiert.</p><p class="expect"><b>Soll</b> Keine Meldung über fehlende Teile. Der Schild zeigt eine Fläche und eine Kachelanzahl größer null.</p>
+<textarea rows="1" aria-label="Notiz 1" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t2">
+<div class="heading"><h3><span>02</span>Einheitliche Einstellungen</h3><select aria-label="Ergebnis 2"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Wähle auf einer freien Flügelfläche „Ganzes Teil“, 100 % bedeckte Höhe, 100° Umgriff, 0,10 m Kachelgröße, 0,025 m Dicke, 0 m Fuge, 0 fehlende Kacheln und ein schwarzes Muster. Aktiviere „Carbon-Rand (RCC)“ am Flügel ausdrücklich.</p><p class="expect"><b>Soll</b> Die Kacheln bilden eine zusammenhängende Fläche. Bei älteren Entwürfen können RCC, Höhe oder Umgriff abweichend gespeichert sein.</p>
+<textarea rows="1" aria-label="Notiz 2" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t3">
+<div class="heading"><h3><span>03</span>Speichern und neu laden</h3><select aria-label="Ergebnis 3"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Speichere die Kopie, wechsle zum Space Center und lade sie erneut. Vergleiche Einstellungen, Fläche, Masse, Muster und beide Seiten.</p><p class="expect"><b>Soll</b> Keine doppelten Kacheln, keine verlorenen Einstellungen und keine neuen Spalten.</p>
+<textarea rows="1" aria-label="Notiz 3" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+</section>
+<section><h2><em>P1</em>Flügel, RCC und Fugen</h2>
+<article data-key="1" id="t4">
+<div class="heading"><h3><span>04</span>Vorderkante und Spitze</h3><select aria-label="Ergebnis 4"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Drehe die Kamera an der Deltafläche im SPH von der Unterseite über die gesamte Vorderkante bis zur Spitze. Schau auch fast parallel entlang der Kante. Wiederhole das auf dem gespiegelten Flügel.</p><p class="expect"><b>Soll</b> RCC folgt jeder freien Rundung bis auf die Gegenseite. Keine weißen Schlitze, Spitzen, schwebenden Dreiecke oder abrupten Unterbrüche.</p>
+<textarea rows="1" aria-label="Notiz 4" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t5">
+<div class="heading"><h3><span>05</span>Wurzel und Nachbarflügel</h3><select aria-label="Ergebnis 5"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Prüfe an der Dynawing die Verbindungen der Flügelsegmente und die Wurzel. Sieh dir besonders eine Kante an, die nur auf einem Teilstück an ein anderes Bauteil grenzt.</p><p class="expect"><b>Soll</b> Kein doppelter RCC-Wulst auf der inneren Naht. Der freie Rest der Kante bleibt durchgehend geschützt.</p>
+<textarea rows="1" aria-label="Notiz 5" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t6">
+<div class="heading"><h3><span>06</span>Dünne Finne und kurze Kanten</h3><select aria-label="Ergebnis 6"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Prüfe eine kleine Basic Fin, einen schmalen Strake und einen gepfeilten Flügel. Falls die Teile fehlen, ergänze sie nur auf einer Editor-Kopie. Setze bei Bedarf ein eigenes Decal auf die freie Finne.</p><p class="expect"><b>Soll</b> Auch sehr schmale Enden sind geschlossen. Eine Spitze darf vollständig aus RCC bestehen.</p>
+<textarea rows="1" aria-label="Notiz 6" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t7">
+<div class="heading"><h3><span>07</span>100° gegen 180°</h3><select aria-label="Ergebnis 7"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Wechsle am ganzen Flügel von 100° auf 180° und zurück. Lass die bedeckte Höhe bei 100 %. Schalte danach RCC einmal aus und wieder an.</p><p class="expect"><b>Soll</b> Bei 100° darf die Mitte der Gegenseite original lackiert bleiben. Bei 180° sollen beide Seiten bedeckt sein. Die freie Außenkante bleibt mit aktivem RCC geschlossen.</p>
+<textarea rows="1" aria-label="Notiz 7" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t8">
+<div class="heading"><h3><span>08</span>Form, Dicke und Licht</h3><select aria-label="Ergebnis 8"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Vergleiche Quadrate und Sechsecke bei 0,025 und 0,060 m Dicke. Prüfe versetzte Quadrate zusätzlich an einem Rumpf. Zoome nah heran, dann weit heraus. Drehe das Modell im Streiflicht.</p><p class="expect"><b>Soll</b> Fugen bleiben dunkel. Keine flimmernden Flächen, gestreckten Linien, treppenförmigen Flecken oder hellen Rückseiten bei Kamerawechsel.</p>
+<textarea rows="1" aria-label="Notiz 8" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t9">
+<div class="heading"><h3><span>09</span>Rumpf, Tank und Adapter</h3><select aria-label="Ergebnis 9"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Prüfe die Übergänge zwischen runden Tanks, Mk2 und Mk3, an Verjüngungen sowie am Triebwerksadapter. Vergleiche eine absichtlich begrenzte Fläche mit „Ganzes Teil“.</p><p class="expect"><b>Soll</b> Das dunkle Fugenmaterial schließt die bedeckte Fläche. Es reicht weder über die gesetzte Grenze noch über Öffnungen oder fremde Bauteile.</p>
+<textarea rows="1" aria-label="Notiz 9" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+</section>
+<section><h2><em>P1</em>Cockpits und Öffnungen</h2>
+<article data-key="1" id="t10">
+<div class="heading"><h3><span>10</span>Mk1 und Mk2</h3><select aria-label="Ergebnis 10"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Prüfe die Spitze des Mark1Cockpit und die seitlichen Kanten des mk2Cockpit_Standard mit „Cockpit-Form → Bis unter die Fenster“. Drehe von unten nach schräg vorn. Vergleiche beide schwarzen Muster.</p><p class="expect"><b>Soll</b> Die Nasenkappe endet sauber. Keine zackigen Restkacheln am Übergang. Fenster und die vorgesehenen Mk2-RCS-Öffnungen bleiben frei.</p>
+<textarea rows="1" aria-label="Notiz 10" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t11">
+<div class="heading"><h3><span>11</span>Mk3 Shuttle</h3><select aria-label="Ergebnis 11"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Prüfe auf „tes objekt.“ oder der Dynawing den Naseneinsatz und die Kante unter den Fenstern. Vergleiche „Kantenstil → Shuttle-RCC“ und „Klassisch“ sowie Quadrat und Sechseck.</p><p class="expect"><b>Soll</b> Der RCC-Streifen folgt der vorgesehenen Kontur und verschwindet bei „Klassisch“. Keine weißen Keile im Belag. Gewollte Aussparungen und die lackierte Oberseite bleiben sichtbar.</p>
+<textarea rows="1" aria-label="Notiz 11" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t12">
+<div class="heading"><h3><span>12</span>Kabinen, Fenster und Luken</h3><select aria-label="Ergebnis 12"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Schalte „Fenster frei lassen“ und „Luken frei lassen“ dort um, wo die Optionen angeboten werden. Prüfe auch den Mk2-Dockingport in beiden Stellungen.</p><p class="expect"><b>Soll</b> Nur die gewählten Bereiche ändern sich. Beim Öffnen bleiben keine Kacheln über der Öffnung stehen.</p>
+<textarea rows="1" aria-label="Notiz 12" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t13">
+<div class="heading"><h3><span>13</span>Beide Radialeinlässe</h3><select aria-label="Ergebnis 13"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Sieh bei „tes objekt.“ zuerst direkt in airScoop am Mk2-Laderaum und IntakeRadialLong am längeren Mk3-Rumpf. Prüfe dann schräg von der Seite. Vergleiche 0,025 und 0,100 m Dicke am Träger.</p><p class="expect"><b>Soll</b> Beide Luftkanäle bleiben frei. Die Kacheln laufen zur Lippe flach aus. Keine Zähne am Fuß und keine schwarzen Dreiecke quer durch den Kanal.</p>
+<textarea rows="1" aria-label="Notiz 13" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t14">
+<div class="heading"><h3><span>14</span>Mk3-Laderaum mit Nutzlast</h3><select aria-label="Ergebnis 14"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Öffne und schließe die Dynawing-Türen mit der Nutzlast im Inneren. Beobachte die Mittelnaht während der Bewegung und schaue axial in die offene Bucht. Wiederhole die Sichtprüfung mit 0,100 m Dicke, 180° und 100 % Höhe auf einer Kopie.</p><p class="expect"><b>Soll</b> Jede Tür nimmt ihren Belag mit. Keine Kacheln auf Innenwänden oder Verstärkungsringen. Keine Berührung mit der Nutzlast, kein Ruck beim Öffnen.</p>
+<textarea rows="1" aria-label="Notiz 14" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t15">
+<div class="heading"><h3><span>15</span>Mk2-Laderaum, Rampe und Fahrwerk</h3><select aria-label="Ergebnis 15"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Prüfe die Mk2-Türen und die Mk3-Rampe separat. Fahre das Fahrwerk auf einem fliegenden Schiff in sicherer Höhe ein und aus. Betrachte auch den geschlossenen Zustand.</p><p class="expect"><b>Soll</b> Belag bewegt sich mit den richtigen Klappen. Keine schwebenden Flächen, blockierten Räder oder Sprünge am Scharnier.</p>
+<textarea rows="1" aria-label="Notiz 15" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+</section>
+<section><h2><em>P0</em>Masse, Steuerung und Flug</h2>
+<article data-key="1" id="t16">
+<div class="heading"><h3><span>16</span>Zwei identische Flugvarianten</h3><select aria-label="Ergebnis 16"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Erstelle aus derselben flugfähigen Kopie eine Variante mit 100 % und eine mit 25 % Ablator. Nutze „Nur Kapazität auf alle anwenden“. Halte Treibstoff, Nutzlast, Geometrie, Kacheldicke und Steuerung gleich.</p><p class="expect"><b>Soll</b> „Schild inkl. Ablator“ und Gesamtmasse sinken bei 25 %. Muster, Geometrie und Ruderposition bleiben gleich. Die Masse des trockenen Schilds bleibt erhalten.</p>
+<textarea rows="1" aria-label="Notiz 16" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t17">
+<div class="heading"><h3><span>17</span>Einzelwert und Rückkehr zu 100 %</h3><select aria-label="Ergebnis 17"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Stelle auf einer Kopie nur einen Schild auf 5 %. Prüfe die Massenanzeige, kontrolliere anschließend die gesamte Kapazität und stelle für den Vergleich alle Schilde auf den Zielwert zurück.</p><p class="expect"><b>Soll</b> Die Vorschau folgt der Kapazität. Nach Rückkehr zu 100 % entspricht der Vorrat wieder dem Ausgangswert.</p>
+<textarea rows="1" aria-label="Notiz 17" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t18">
+<div class="heading"><h3><span>18</span>Referenz ohne Schilde</h3><select aria-label="Ergebnis 18"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Entferne auf einer weiteren Kopie nur die Decals. Vergleiche die drei Versionen im Editor mit Schwerpunkt- und Auftriebsmarkierung. Prüfe die Lage der Flügel und Ruder an den Anschlüssen.</p><p class="expect"><b>Soll</b> Die zusätzliche Masse kann den Schwerpunkt verschieben. Flügel und Ruder dürfen nicht durch die Kacheldicke nach außen wandern.</p>
+<textarea rows="1" aria-label="Notiz 18" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t19">
+<div class="heading"><h3><span>19</span>Steuerausschlag</h3><select aria-label="Ergebnis 19"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Vergleiche im Flug ohne SAS kurze, gleiche Eingaben für Nicken, Rollen und Gieren. Nutze die gleiche Steuerstelle und unveränderte Ruderbelegung. Beobachte Höhenruder, Elevons und R8-Winglets.</p><p class="expect"><b>Soll</b> Die zugewiesenen Ruder bewegen sich auf beiden Seiten korrekt. Kein Klemmen, kein Flattern und kein Zurückbleiben der Kacheln. Manche Ruder sind nur einer Achse zugeordnet.</p>
+<textarea rows="1" aria-label="Notiz 19" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t20">
+<div class="heading"><h3><span>20</span>Vergleichsflug</h3><select aria-label="Ergebnis 20"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Vergleiche die Varianten möglichst bei 130 m/s und etwa 2,7 km Höhe mit gleichem Anstellwinkel, gleicher Klappenstellung und geschlossener Bucht. Falls das Schiff dort nicht stabil fliegt, wähle denselben erreichbaren Flugzustand für alle Varianten. Halte den Nickbefehl gleich lang.</p><p class="expect"><b>Soll</b> Ein schwereres Flugzeug darf träger reagieren. Auffällig sind ein praktisch wirkungsloses Ruder, einseitiges Wegrollen oder ein plötzlicher Einbruch bei sonst gleichen Bedingungen.</p>
+<textarea rows="1" aria-label="Notiz 20" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="1" id="t21">
+<div class="heading"><h3><span>21</span>Protokoll bei offenen und geschlossenen Türen</h3><select aria-label="Ergebnis 21"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Rechtsklick auf einen Schild im Flug → „Auftrieb und Ruder protokollieren“. Je eine Momentaufnahme bei Neutralstellung und Nickbefehl mit geschlossenen, dann vollständig offenen Türen. Für beide beladenen Varianten wiederholen. Ohne Schild nutze die normalen KSP-Anzeigen.</p><p class="expect"><b>Soll</b> In KSP.log bleiben freie Flügel und Ruder bei vergleichbarem Staudruck q aktiv und ungeschützt. Die Nutzlast darf bei geschlossener Bucht abgeschirmt sein. Null Auftrieb ohne Anstellwinkel allein ist kein Fehler.</p>
+<textarea rows="1" aria-label="Notiz 21" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t22">
+<div class="heading"><h3><span>22</span>Piste, Landung und Wiederholung</h3><select aria-label="Ergebnis 22"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Falls du einen start- und landefähigen Raumgleiter verwendest, vergleiche Abhebegeschwindigkeit, Trimmaufwand und Landung. Wiederhole auffällige Manöver nach einem Neuladen.</p><p class="expect"><b>Soll</b> Die Steuerbarkeit bleibt reproduzierbar. Kein plötzliches Springen, Schleifen oder unbeabsichtigtes Abreißen von Teilen.</p>
+<textarea rows="1" aria-label="Notiz 22" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+</section>
+<section><h2><em>P1</em>Hitze und Abschluss</h2>
+<article data-key="0" id="t23">
+<div class="heading"><h3><span>23</span>Wiedereintritt mit voller Reserve</h3><select aria-label="Ergebnis 23"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Verwende ein dafür geeignetes Schiff mit 100 % Ablator. Prüfe die angeströmte Unterseite, Cockpitnase, RCC-Spitzen und beweglichen Klappen während Aufheizen und Abkühlen. Die 25-%-Variante hat weniger Hitzeschutz.</p><p class="expect"><b>Soll</b> Glühen folgt der Anströmung und klingt wieder ab. Keine dauerhaft hellen Nähte oder separat schwebenden Leuchtflächen. Prüfe den Verbrauch im Schildmenü.</p>
+<textarea rows="1" aria-label="Notiz 23" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+<article data-key="0" id="t24">
+<div class="heading"><h3><span>24</span>Wiederholung mit deinem Grafiksetup</h3><select aria-label="Ergebnis 24"><option>Offen</option><option>OK</option><option>Fehler</option><option>Entfällt</option></select></div>
+<p>Betrachte auffällige Stellen im Hangar und im Sonnenlicht auf der Piste mit den installierten ReStock- und Textures-Unlimited-Einstellungen. Falls du auch FAR verwendest, teste dessen Flugverhalten getrennt.</p><p class="expect"><b>Soll</b> Trenne reine Glanzreflexe von sichtbarem Rumpf. Notiere, ob der Fehler mit dem Kamerawinkel, der Bewegung oder der Temperatur wechselt.</p>
+<textarea rows="1" aria-label="Notiz 24" placeholder="Notiz · Bauteil, Einstellung, Screenshot"></textarea>
+</article>
+</section>
+<footer><h2>Bei einem Fehler</h2>
+<p>Notiere Schiff, Bauteil, linke oder rechte Seite, Muster, Dicke, Umgriff und den letzten Schritt vor dem Fehler. Mache eine Nahaufnahme und ein Bild vom ganzen Schiff. Bei einem Flugproblem ergänze Höhe, Geschwindigkeit, Beladung, SAS und Steuerbefehl.</p>
+<p>Speichere das betroffene Schiff als eigene .craft. Kopiere vor dem nächsten KSP-Start die Datei <code>F:\Benutzer\Dokumente\science test\KSP.log</code>. Suche nach <code>[AblatorDecals] aero</code>. Für frei angeströmte Ruder sind <code>enabled=True</code> und <code>shielded=False</code> zu erwarten. Vergleiche auch <code>authority</code> und <code>ignorePitch</code>.</p>
+<p>Die Messungen im automatisierten Flug galten für Stock-Aerodynamik. Die Winkel und Geschwindigkeiten dienen der Vergleichbarkeit. Für eine visuelle Prüfung reichen Standbilder und der Ablauf zum Nachstellen.</p></footer>
+</main>
+<script>
+const all=[...document.querySelectorAll('article')], tabs=[...document.querySelectorAll('[data-mode]')], key='ablator-p01-20261213';
+let mode='short', cached={};
+function volatileMode(){document.querySelector('#store').textContent='Speicherung in diesem Browser nicht verfügbar. Bitte das Protokoll vor dem Schließen exportieren.'}
+try {cached=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(e){volatileMode()}
+function refresh(){
+ let done=0,bad=0,shown=0;
+ for(const a of all){
+  const n=a.querySelector('select').selectedIndex;
+  a.dataset.status=String(n);done+=Number(n>0);bad+=Number(n===2);
+  a.hidden=mode==='short'?a.dataset.key!=='1':mode==='bad'?n!==2:mode==='open'?n!==0:false;
+  shown+=Number(!a.hidden)
+ }
+ for(const s of document.querySelectorAll('section'))s.hidden=!s.querySelector('article:not([hidden])');
+ for(const t of tabs)t.setAttribute('aria-pressed',String(t.dataset.mode===mode));
+ document.querySelector('#progress').textContent=done+' / '+all.length+' erledigt · '+bad+' Fehler';
+ document.querySelector('#empty').hidden=shown!==0
+}
+for(const a of all){
+ const s=a.querySelector('select'),note=a.querySelector('textarea'),old=cached[a.id];
+ if(Array.isArray(old)&&old[0]>=0&&old[0]<4){s.selectedIndex=old[0];note.value=old[1]||''}
+ function update(){cached[a.id]=[s.selectedIndex,note.value];try{localStorage.setItem(key,JSON.stringify(cached))}catch(e){volatileMode()}}
+ s.onchange=()=>{update();refresh()}; note.oninput=update
+}
+for(const b of tabs)b.onclick=()=>{mode=b.dataset.mode;refresh()};
+document.querySelector('#save').onclick=()=>{
+ const lines=['KSP · Heatshield test · '+new Date().toLocaleString('de-CH'),''];
+ for(const a of all)lines.push('['+a.querySelector('select').value+'] '+a.id.slice(1)+' · '+a.querySelector('h3').lastChild.textContent,a.querySelector('textarea').value,'');
+ const link=document.createElement('a');link.download='KSP-P0-P1-Protokoll.txt';
+ link.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/plain;charset=utf-8'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+};
+refresh();
+</script>
+</html>

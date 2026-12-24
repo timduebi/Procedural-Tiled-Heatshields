@@ -1,253 +1,137 @@
-# Release Announcement Posts & Publishing Guide — Procedural Tiled Heatshield (v1.0)
+# Release Posts & Publishing Guide: Procedural Tiled Heatshield 1.13.0
 
-## Where KSP Modders Announce New Mods (Recommended Order)
+The texts for 1.0 are in the git history of this file (tag `v1.0.1`).
 
-1. **[SpaceDock](https://spacedock.info)** — Primary community KSP mod host.
-   - Upload `dist/AblatorDecals-1.12.0.zip` directly (already uses forward-slash `GameData/AblatorDecals/...` layout).
-   - **Check the "Add to CKAN" checkbox** during creation — SpaceDock automatically opens a PR to `KSP-CKAN/NetKAN` so players can install & update via CKAN!
-2. **[GitHub Releases](https://github.com/timduebi/Procedural-Tiled-Heatshields/releases)** — Source + release archive (`AblatorDecals-1.12.0.zip`) + `AblatorDecals.version` AVC check URL.
-3. **[KSP Official Forum — Add-on Releases](https://forum.kerbalspaceprogram.com/forum/34-ksp1-mod-releases/)** — Main long-term discussion & support thread.
-   - **Mandatory Forum Rules Checklist:**
-     - `[1.12.x]` in the thread title
-     - **License clearly stated** (`MIT License`) in both the post and the ZIP
-     - **Source code link** (`https://github.com/timduebi/Procedural-Tiled-Heatshields`) included because the mod ships a `.dll`
-     - **Download link** prominently placed
-     - **Dependencies listed** (none required; optional patches listed)
-4. **[Reddit — r/KerbalSpaceProgram](https://www.reddit.com/r/KerbalSpaceProgram/)** — Highest immediate reach & visual showcase.
-   - Best format: **Image/Gallery Post** (lead with your favorite Title Banner or fiery reentry screenshot `ingame_03_reentry_plasma_horizon.jpg`, followed by `ingame_04_reentry_glow_closeup.jpg`, `ingame_05_shuttle_orbit_3quarter.jpg`, `01_cockpits.png`, `02_tile_variants.png`, `gif_04_procedural_wrap.gif`, `gif_05_weathering.gif`) + post the story/links as the **first comment** right after submitting!
-   - Flair: `Mod` (or `Image` if `Mod` isn't available).
-5. **KSP Community Discords** (e.g., Official KSP Discord `#ksp1-mods`, KSP Modding Society) — Short visual blurb + 1–2 GIFs + SpaceDock/GitHub link.
+## 1. Order
 
----
+1. **GitHub Release:** tag `v1.13.0`, attach `dist/AblatorDecals-1.13.0.zip`, text from section 2. Push `main` first: KSP-AVC reads the version number from the repository.
+2. **[SpaceDock](https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield):** upload the same ZIP as version `1.13.0`, changelog from section 2, description from section 3. CKAN picks it up from there.
+3. **KSP Forum:** replace the first post and the title, then write a reply (section 4).
+4. **Reddit:** section 5.
 
-## 1. KSP Official Forum — Add-on Releases Post
+## 2. GitHub Release Notes (`v1.13.0`), also for the SpaceDock Changelog
 
-**Thread Title:**
-```text
-[1.12.x] Procedural Tiled Heatshield v1.0 — Procedural 3D Thermal Protection Tiles for Spaceplanes & More
-```
+**Title:** `Procedural Tiled Heatshield 1.13.0`
 
-**Post Body (images on Imgur album https://imgur.com/a/ylGtNn5; two images on one line = side by side):**
 ```markdown
-![Procedural Tiled Heatshield](https://i.imgur.com/pILXv94.jpeg)
+Tile a whole craft in a few clicks, shields at a fifth of the weight, working lift and drag with FAR, and covers for capsules.
 
-**Procedural Tiled Heatshield (v1.0)** adds one surface-attachable part (**Ablative Heat Tiles**) for KSP 1.12.x that procedurally wraps thin 3D Starship/Shuttle heat tiles onto your hull.
+- **Auto-tile:** finds the exposed underside and tiles hull, wings and flaps in one step. New tile window with presets; Ctrl+Z removes everything at once.
+- **FAR fixed (#2):** crafts with a shield have lift and drag again.
+- **Weight:** shields weigh about a fifth of what they did, with the same protection.
+- **Carbon edges (RCC):** redone on wings, fins, nose cones and cockpits.
+- **Capsules:** covers for the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can, stock and ReStock.
+- **Glow and weathering:** the whole underside glows evenly in orange with a soft halo, and every reentry that makes the tiles glow leaves marks.
+- **Performance:** auto-tile and loading a tiled craft take less than half the time in the editor, loading into flight is 2 to 3.5 times as fast (measured on one PC), and there are far fewer colliders.
+- **Waterfall (#4):** plumes are no longer tiled.
+- **Visual-only version (optional, needs ModuleManager):** no ablator, no cost, no protection, same looks.
 
-### Good to Know
-- **Very much Work in Progress:** Bugs and glitches can definitely happen — please report them here or on [GitHub Issues](https://github.com/timduebi/Procedural-Tiled-Heatshields/issues)!
-- **First mod & AI-assisted:** Started privately for my own save after Matt Lowne's decal heatshield video (zero prior modding experience, built with AI assistance).
-- **Best on spaceplane parts:** Made primarily for Mk1/Mk2/Mk3 spaceplanes, wings, bays, intakes & gear. Works on other parts too, though visual artifacts can happen.
+**Install:** delete the old `GameData/AblatorDecals` folder, then copy the new one from the ZIP. No dependencies. This version comes directly after 1.0.1; from now on the release number is the same as the one inside the mod. Crafts and saves from older versions still load.
 
-### Key Features
-- **Real 3D Model & Functional Ablator (Not Just Visual):** Generates actual 3D tile geometry with real, working Ablator that absorbs reentry heat — not a flat cosmetic decal.
-- **6 PBR Variants:** Hexagonal & Square tiles in Black, Plain Ceramic & Brushed Steel (TU/Resurfaced PBR or Stock).
-- **Procedural Hull Wrap:** Adjustable wrap angle, height, tile size & thickness — trims flush at seams, hatches & windows.
-- **Animated Parts:** Moves with cargo/service bay doors, elevons, winglets, landing gear & shielded docking ports; wraps air intakes cleanly.
-- **Reentry Glow, Weathering & Toolbar:** Multi-stage reentry glow, vessel-wide wind weathering streaks, optional tile shedding & VAB toolbar.
-
-### In-Game Screenshots (Spoiler: "In-Game Screenshots (13)")
-![VAB Editor — Tile Window & Part Menu](https://i.imgur.com/O217iXW.png)
-
-![Every Tank Size](https://i.imgur.com/wHfT1Ts.png) ![Delta Wing Belly with Gear & Intake](https://i.imgur.com/ZqIqBMi.png)
-
-![Tiled Belly on the Runway](https://i.imgur.com/ROfJmLi.png) ![Post-Reentry Weathering in Orbit](https://i.imgur.com/dRQc4AI.jpeg)
-
-![Shuttle Reentry](https://i.imgur.com/sxlANi5.jpeg) ![Full Reentry Glow](https://i.imgur.com/W1beMu8.jpeg)
-
-![Weathered After Reentry](https://i.imgur.com/CQZBlWb.jpeg) ![Mk2 Spaceplane Over Kerbin](https://i.imgur.com/CwVUcOg.jpeg)
-
-![Mk2 Spaceplane — Fiery Reentry](https://i.imgur.com/qAtOWmm.jpeg) ![Reentry Glow Close-Up](https://i.imgur.com/7XIUgVM.jpeg)
-
-![Mk3 Shuttle — Tiled Belly](https://i.imgur.com/oIcqEdK.jpeg) ![Mk3 Shuttle in Orbit](https://i.imgur.com/f3CpWBC.jpeg)
-
-### Downloads, Installation & Dependencies
-- **GitHub Releases (v1.0):** https://github.com/timduebi/Procedural-Tiled-Heatshields/releases/tag/v1.0
-- **SpaceDock:** https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield
-- **Source Code:** https://github.com/timduebi/Procedural-Tiled-Heatshields
-- **Install:** Copy `GameData/AblatorDecals` into your KSP GameData folder.
-- **Dependencies:** None required (KSP 1.12.x standalone). Optional support for B9PartSwitch, CTT, Deadly Reentry, FAR, VAB Organizer & TexturesUnlimited/Resurfaced.
-
-### Feature Showcase (Spoiler: "Feature Showcase — 3D Renders & Animated GIFs (13)")
-![All 6 Tile Variants](https://i.imgur.com/GalFmYL.png) ![Procedural Wrap & Height (20° → 270°)](https://i.imgur.com/vU5VeUN.gif)
-
-![Reentry Weathering & Streaks (0% → 100%)](https://i.imgur.com/IvVaQpq.gif) ![Animated Cargo & Service Bays](https://i.imgur.com/ehwgmnn.gif)
-
-![Animated Control Surfaces (Elevons & Winglets)](https://i.imgur.com/POPH9xN.gif) ![Retractable Landing Gear & Shielded Docking Port](https://i.imgur.com/ZW298PA.gif)
-
-![Reentry Thermal Glow](https://i.imgur.com/rSqyuV8.png) ![Cockpit Covers (Mk1, Mk2, Mk3)](https://i.imgur.com/s4ahTa2.png)
-
-![Detail Cutouts, Windows & Seams](https://i.imgur.com/LaDsFM5.png) ![Air Intakes (Wing & Mk2)](https://i.imgur.com/vvnJdUi.png)
-
-![Mk3 Spaceplane Parts](https://i.imgur.com/YSO6YPh.png) ![Mk2 Spaceplane Parts](https://i.imgur.com/Kw4YDk4.png)
-
-![Cylindrical Tank Sizes (0.625m – 5.0m)](https://i.imgur.com/S0t1Te8.png)
-
-### License
-MIT License. Feedback, bug reports, and screenshots are very welcome!
+Full list and known limits: [CHANGELOG.md](https://github.com/timduebi/Procedural-Tiled-Heatshields/blob/main/CHANGELOG.md)
 ```
 
----
+## 3. SpaceDock Description
 
-## 2. Reddit — `r/KerbalSpaceProgram` Post
-
-**Post Type:** Image/Gallery Post (Flair: `Mod`)
-
-**Post Title:**
+**Short description:**
 ```text
-I made my first KSP mod (with AI): Procedural Tiled Heatshield — wrap spaceplanes in 3D Starship/Shuttle heat tiles that actually glow, weather, and animate with bays & flaps!
+Cover spaceplanes and capsules in real 3D heat tiles: auto-tile, carbon edges, working ablator, reentry glow and weathering.
 ```
 
-**Recommended Gallery Slide Order (upload directly to Reddit, max. 20):**
-1. `media/banner.jpg`
-2. `media/ingame_09_vab_editor_ui.jpg`
-3. `media/ingame_08_belly_runway.jpg`
-4. `media/ingame_11_shuttle_reentry.jpg`
-5. `media/ingame_12_reentry_glow_top.jpg`
-6. `media/ingame_10_weathered_orbit.jpg`
-7. `media/ingame_13_parachute_weathered.jpg`
-8. `media/ingame_06_tank_sizes_vab.jpg`
-9. `media/ingame_07_delta_wing_belly.jpg`
-10. `media/gif_04_procedural_wrap.gif`
-11. `media/gif_05_weathering.gif`
-12. `media/gif_01_bays_opening.gif`
-13. `media/gif_02_flaps_and_winglet.gif`
-14. `media/gif_03_gear_and_docking.gif`
-15. `media/02_tile_variants.png`
-16. `media/ingame_03_reentry_plasma_horizon.jpg`
-17. `media/ingame_04_reentry_glow_closeup.jpg`
-18. `media/ingame_05_shuttle_orbit_3quarter.jpg`
-19. `media/ingame_01_shuttle_belly_orbit.jpg`
-20. `media/ingame_02_mk2_spaceplane_clouds.jpg`
-
-**First Comment (post right after uploading the gallery):**
+**Full description:**
 ```markdown
-Hey everyone!
+![Procedural Tiled Heatshield](https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/banner.jpg)
 
-I wanted to share a little project I've been working on: **Procedural Tiled Heatshield** for KSP 1.12.x.
+**Procedural Tiled Heatshield** covers your craft in real 3D heat tiles. It is a single part: put it on a hull, wing or cockpit and it builds tiles that follow the shape. They protect the craft during reentry, glow while they are hot and come home scorched.
 
-I got inspired by **Matt Lowne's video** where he built custom heat shields using decals, and originally just started building this privately for my own KSP save so I could slap real 3D Starship/Shuttle tiles onto my spaceplanes without needing dozens of parts. After it turned out way better than I expected, I figured I'd share it with the community in case anyone else wants to play around with it!
+- **Auto-tile** finds the exposed underside and tiles it in one step.
+- **Hexagons or squares** in black, plain ceramic or brushed steel.
+- **Carbon edges (RCC)** around wings, fins, nose cones and the cockpit nose.
+- **Covers** for the Mk1, Mk2 and Mk3 cockpits, the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can. Windows stay clear.
+- **Moving parts:** tiles move along with bay doors, elevons, gear doors and docking port shields.
+- **Real ablator**, an even reentry glow, and scorch marks afterwards.
+- **Visual-only version** as an optional folder in the ZIP (needs ModuleManager).
 
-**Full transparency:**
-- This is my **very first mod** — I had zero KSP modding experience before starting this.
-- It was **created with AI assistance** (I directed the design, features, and tested/tuned everything in-game).
-- It was built **primarily for spaceplane parts** (Mk1/Mk2/Mk3 cockpits, fuselages, wings, elevons, cargo bays, intakes, landing gear), where it works really nicely. It *does* work on other parts too (cylindrical tanks, service bays, adapters, etc.), but expect occasional visual artifacts or weirdness on tricky shapes!
+**Install:** copy `GameData/AblatorDecals` into your GameData folder (delete the old one first). No dependencies, KSP 1.12.x. Optional support for B9PartSwitch, Community Tech Tree, Deadly Reentry, FAR, VAB Organizer and TexturesUnlimited/Resurfaced.
 
-**What it does:**
-- One surface-attachable part (**Ablative Heat Tiles**) generates real 3D beveled tiles conforming to your hull, trimmed cleanly at seams, windows, and hatches
-- **6 PBR variants:** Hexagonal & Square in Black, Plain Ceramic, and Brushed Stainless Steel
-- **Moves with animated parts:** elevons, winglets, cargo bays, service bays, landing gear doors/pods, shielded docking ports, and wraps air intakes while keeping the intake open
-- **Real ablative heat protection** + directional **reentry glow** + **vessel-wide post-reentry weathering & wind streaks**
-- Standalone (no hard dependencies), with optional patches for B9PartSwitch, CTT, FAR, Deadly Reentry, VAB Organizer, and TexturesUnlimited/Deferred PBR
+It is made for spaceplanes first, unusual shapes can still look odd. Made with AI assistance. Please report bugs on [GitHub](https://github.com/timduebi/Procedural-Tiled-Heatshields/issues) or in the [forum thread](https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/).
 
-**Download & Source (MIT License):**
+License: MIT
+```
+
+## 4. KSP Forum
+
+Thread: https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/
+
+**New thread title:**
+```text
+[1.12.x] Procedural Tiled Heatshield v1.13.0: 3D Heat Tiles for Spaceplanes, Capsules & More
+```
+
+- **First post:** open [forum_post.html](forum_post.html) in the browser, select all (Ctrl+A), copy, and paste it over the old text. Then put the pictures under "Pictures" and "Animations" into one spoiler each (titles: `In-game screenshots` and `Moving parts and settings`).
+- **Reply:** the same with [forum_update_1.13.0.html](forum_update_1.13.0.html).
+- The pictures load from `media/` in the GitHub repository, so the new README has to be online first.
+
+## 5. Reddit
+
+**Where:** r/KerbalSpaceProgram, image gallery, flair `Mod` · 10 pictures, in the order of the list, one caption per picture
+
+### Title
+
+```text
+A month after 1.0, my heat tile mod can tile a whole spaceplane in a few clicks. Then you watch it come home scorched
+```
+
+Shorter alternative:
+
+```text
+Procedural Tiled Heatshield 1.13: one click tiles the whole belly, and it comes home looking used
+```
+
+### Shot list and captions
+
+The pictures `media/shot_01` to `shot_10` show the same ten motifs and work as a template or a fallback. The hero picture goes first, it is the thumbnail in the feed.
+
+| # | Motif (`media/shot_…`) | Caption |
+|---|---|---|
+| 1 | `01_reentry_dusk` | Coming home at dusk. The whole belly glows, the top stays dark. |
+| 2 | `02_autotile_before` | Step 1: build something silly. Open Auto-tile. |
+| 3 | `03_autotile_after` | There is no step 2. |
+| 4 | `04_rcc_edges` | Carbon leading edges (RCC), now with clean corners. |
+| 5 | `05_cockpit_windows` | Tiles stop short of the windows, so Jeb can still see what he hits. |
+| 6 | `06_belly_day` | The whole belly of a bigger ship, tiled in one go. |
+| 7 | `07_glow_closeup` | The carbon edge at full heat. |
+| 8 | `08_reentry_complex` | Complex shapes glow evenly too. |
+| 9 | `09_fresh` | Factory new... |
+| 10 | `10_weathered` | ...and after three reentries. No repaint, that is the mod. |
+
+### First comment
+
+```markdown
+Hey everyone! Version 1.13 of **Procedural Tiled Heatshield** is out. You get real 3D heat tiles that wrap around your own craft, glow during reentry and come home scorched.
+
+**What's new:**
+- **Auto-tile:** finds the exposed underside and tiles hull, wings and flaps in one step. You can untick parts, save presets and undo it all with Ctrl+Z.
+- **Carbon leading edges (RCC)** now wrap cleanly around wings, fins, nose cones and the cockpit nose.
+- **Much lighter:** shields weigh about a fifth of what they did, with the same protection.
+- **FAR works again:** tiled crafts had no lift and no drag. That was my bug, thanks for reporting it.
+- **Covers for capsules**, clear windows, and hot tiles with a soft halo.
+- **Weathering:** every reentry that makes the tiles glow leaves marks. The lee side stays clean.
+- **Faster:** auto-tile, loading a craft and loading into flight take half the time or less.
+- There is also an **optional visual-only version**: no ablator, no cost, only the looks (needs ModuleManager).
+
+Older crafts and saves still load.
+
+**Good to know:** it is made for spaceplanes first. It works on round tanks and capsules too, but odd shapes can still look odd. Like the first version, it was made with AI assistance: I direct, test and tune it in the game.
+
+**Download (MIT license):**
 - SpaceDock: https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield
-- GitHub Release (v1.0): https://github.com/timduebi/Procedural-Tiled-Heatshields/releases/tag/v1.0
-- KSP Forum Thread: https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/
+- GitHub: https://github.com/timduebi/Procedural-Tiled-Heatshields/releases
+- Forum: https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/
 
-Would love to hear what you think — and if you build any cool shuttles or SSTOs with it, please share screenshots!
+**Craft in the pictures:** [names and authors, if they are not your own builds]
+
+**Visual mods in the pictures:** [check the list] Deferred, Firefly, Scatterer, EVE with volumetric clouds, Parallax, TUFX, ReStock, Waterfall.
+
+What should I tile next? If you find a part that looks wrong, post a picture of it with the part's name and I'll have a look.
 ```
-
----
-
-## 3. SpaceDock Description (also feeds CKAN!)
-
-**Short Description (one-liner for SpaceDock card & CKAN abstract):**
-```text
-Procedurally wrap spaceplanes and craft parts in functional 3D Starship/Shuttle thermal protection tiles with PBR finishes, reentry glow, weathering streaks, and animated door/flap/gear support.
-```
-
-**Full SpaceDock Description (Markdown):**
-```markdown
-![Procedural Tiled Heatshield](https://i.imgur.com/pILXv94.jpeg)
-
-**Procedural Tiled Heatshield (v1.0)** adds one surface-attachable part (**Ablative Heat Tiles**) that wraps real 3D Starship/Shuttle heat tiles onto your craft.
-
-### Good to Know
-- **Work in Progress:** Bugs can happen — please report them on [GitHub Issues](https://github.com/timduebi/Procedural-Tiled-Heatshields/issues) or the KSP Forum!
-- **First mod & AI-assisted:** Started privately after Matt Lowne's decal heatshield video (zero prior modding experience, built with AI).
-- **Spaceplane-focused:** Made mainly for Mk1/Mk2/Mk3 spaceplanes, wings, bays, intakes & gear. Works on other parts too, though visual artifacts can occur.
-
-### Key Features
-- **Real 3D Model & Functional Ablator (Not Just Visual):** Actual 3D tile geometry with real working Ablator that absorbs reentry heat — not a flat cosmetic decal.
-- **6 PBR Variants:** Hexagonal & Square tiles in Black, Plain Ceramic & Brushed Steel (TU/Resurfaced PBR or Stock).
-- **Procedural Wrap:** Adjustable angle, height, tile size & thickness with flush seams and clear hatches/windows.
-- **Animated Parts:** Moves with bay doors, elevons, winglets, landing gear & shielded docking ports; wraps air intakes cleanly.
-- **Reentry Glow & Weathering:** Multi-stage thermal glow, wind-aligned weathering streaks, optional tile shedding & VAB toolbar.
-
-### Installation & Dependencies
-- Copy `GameData/AblatorDecals` into `GameData`.
-- **No required dependencies** (KSP 1.12.x). Optional patches: B9PartSwitch, CTT, Deadly Reentry, FAR, VAB Organizer, TexturesUnlimited/Resurfaced.
-
-### Screenshots, Source & License
-- **GitHub (v1.0, Screenshots & GIFs):** https://github.com/timduebi/Procedural-Tiled-Heatshields
-- **Imgur Gallery:** https://imgur.com/a/ylGtNn5
-- **License:** MIT
-```
-
----
-
-## 4. KSP Discord Servers — Short Announcement
-
-```markdown
-Hey folks! I just shared my very first KSP mod: **Procedural Tiled Heatshield** (KSP 1.12.x) 🚀
-
-Inspired by Matt Lowne's decal heatshield video, I originally made this privately for my own save (built with AI, zero prior modding experience) and decided to release it for the community.
-
-- Wraps parts in real 3D **Hexagonal (Starship)** or **Square (Shuttle)** heat tiles (Black, Plain Ceramic & Brushed Steel PBR) as a **single part**
-- Built mainly for **spaceplane parts** (cockpits, wings, elevons, cargo bays, intakes, landing gear — all animated!), also works on other parts (though weird shapes can still cause artifacts)
-- Real ablative reentry protection + directional thermal glow + post-reentry wind-aligned weathering streaks
-
-GitHub & Download (MIT): https://github.com/timduebi/Procedural-Tiled-Heatshields
-```
-
----
-
-## 5. GitHub Release Notes (`v1.0`)
-
-```markdown
-![Procedural Tiled Heatshield](https://i.imgur.com/pILXv94.jpeg)
-
-# Procedural Tiled Heatshield v1.0 (KSP 1.12.x)
-
-First public community release of **Procedural Tiled Heatshield** (`AblatorDecals`). Adds one surface-attachable part (**Ablative Heat Tiles**) that procedurally wraps thin 3D Starship/Shuttle thermal protection tiles directly onto your hull.
-
-> **Work in Progress:** This is my very first KSP mod (started privately after Matt Lowne's decal heatshield video, built with AI assistance). Bugs and quirks can definitely happen â€” please report them via [GitHub Issues](https://github.com/timduebi/Procedural-Tiled-Heatshields/issues) or on the [KSP Forum](https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/)! Designed mainly for **spaceplane parts** (Mk1/Mk2/Mk3, wings, bays, intakes, gear); works on other parts too, though visual artifacts can occur.
-
-### Key Features
-- **Real 3D Model & Functional Ablator (Not Just Visual):** Generates actual 3D tile geometry with real, working Ablator that absorbs reentry heat â€” not a flat cosmetic decal.
-- **6 PBR Variants:** Hexagonal & Square tiles in Black, Plain Ceramic & Brushed Steel (`TU/Metallic`, `Resurfaced/Standard`, or Stock).
-- **Procedural Wrap:** Adjustable wrap angle, height, tile size & thickness â€” trims flush at seams, windows & hatches.
-- **Animated Parts:** Moves with cargo/service bay doors, elevons, winglets, landing gear & shielded docking ports; wraps air intakes cleanly.
-- **Reentry Glow, Weathering & Toolbar:** Multi-stage reentry glow, vessel-wide post-reentry weathering streaks, optional tile shedding & VAB toolbar.
-
-### Screenshots
-| | |
-|---|---|
-| ![VAB Editor](https://i.imgur.com/O217iXW.png) | ![Tiled Belly on the Runway](https://i.imgur.com/ROfJmLi.png) |
-| ![Shuttle Reentry](https://i.imgur.com/sxlANi5.jpeg) | ![Post-Reentry Weathering](https://i.imgur.com/dRQc4AI.jpeg) |
-
-More in the [Imgur album](https://imgur.com/a/ylGtNn5) and the [README](https://github.com/timduebi/Procedural-Tiled-Heatshields#readme).
-
-### Installation
-1. Download `AblatorDecals-1.0.zip` below (or via [SpaceDock](https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield)).
-2. Copy `GameData/AblatorDecals` into your KSP `GameData` directory.
-3. **No required dependencies** (KSP 1.12.x standalone; optional patches for B9PartSwitch, CTT, Deadly Reentry, FAR, VAB Organizer & TexturesUnlimited/Resurfaced).
-
-### Links & License
-- **SpaceDock:** https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield
-- **KSP Forum Thread:** https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/
-- **License:** MIT â€” see [README.md](https://github.com/timduebi/Procedural-Tiled-Heatshields#readme) for screenshots & GIFs.
-```
-
----
-
-## 6. Bonus: Ready-to-Paste Prompts for ChatGPT Images (if you also want to try ChatGPT Images)
-
-1. **Variant A (Dramatic Reentry Action — 16:9):**
-   > Create a cinematic 16:9 widescreen game mod banner for "PROCEDURAL TILED HEATSHIELD" (Kerbal Space Program). Show a white-and-black Space Shuttle spaceplane plunging nose-up at 38 degrees through fiery atmospheric reentry above a curved blue cloud-covered planet (Kerbin) against deep starry space. Viewed from a low heroic 3/4 underside-front angle so its entire underside, nose cone, and delta wings covered in crisp individual 3D black hexagonal and square thermal protection tiles are prominently visible — incandescent white-yellow hot at the nose tip and wing leading edges, glowing volcanic orange-gold across the tiled belly (keeping individual 3D tile edges sharp and clear), transitioning to cool matte black tiles up the flanks below the sunlit white cockpit windows. Fiery orange and ionized violet-magenta plasma shockwave trails stream aft. Clean bold modern white sans-serif title in the dark starry bottom-left corner: "PROCEDURAL TILED HEATSHIELD" with smaller subtitle "Procedural 3D Thermal Protection Tiles for Kerbal Space Program". No watermarks, no extra logos.
-
-2. **Variant B (Macro 3D Hex Tiles in Reentry — 16:9):**
-   > Create a dramatic 16:9 aerospace key-art banner for "PROCEDURAL TILED HEATSHIELD". Ultra-detailed close-up 3/4 view along the nose and delta wing of a sleek Mk2 spaceplane skimming upper atmosphere over a glowing blue planet horizon. The individual thick 3D beveled hexagonal black carbon heatshield tiles are the centerpiece — matte black carbon tiles on the sheltered flank transitioning into glowing ember-orange and incandescent white-hot tiles at the leading edge, with bright plasma flow and sparks streaming back into starry space. Clean bold white title typography on the left in dark space: "PROCEDURAL TILED HEATSHIELD" with a thin glowing orange underline and subtitle "Custom 3D Heat Tiles for Kerbal Space Program".
-
-3. **Variant C (Clean Orbital + Reentry Split Poster — 16:9):**
-   > Create a vibrant 16:9 Kerbal Space Program mod banner for "PROCEDURAL TILED HEATSHIELD". A sleek Space Shuttle style orbiter banked diagonally across deep space above a sunlit blue-and-cloud-covered planet, showing its entire dark 3D tiled belly heatshield glowing fiery orange along the nose and wing leading edges with orange-violet reentry plasma trails while the white cockpit and tail fin catch crisp orbital sunlight. Bold clean white title "PROCEDURAL TILED HEATSHIELD" and subtitle "Procedural 3D Thermal Protection Tiles for KSP 1.12" cleanly placed in open dark space with high readability.

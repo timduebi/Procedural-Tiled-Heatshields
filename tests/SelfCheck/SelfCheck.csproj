@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>8.0</LangVersion>
+    <DefineConstants>$(DefineConstants);ABLATORDECALS_PURE</DefineConstants>
     <KSPDir Condition="'$(KSPDir)' == ''">F:\Benutzer\Dokumente\science test</KSPDir>
   </PropertyGroup>
 
@@ -11,13 +12,24 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <!-- Only pure-managed Unity math (Vector3, Mathf) is used, so CoreModule runs outside the game. -->
     <Reference Include="UnityEngine.CoreModule" HintPath="$(KSPDir)\KSP_x64_Data\Managed\UnityEngine.CoreModule.dll" />
+    <Reference Include="System.Drawing" />
+    <Compile Include="..\..\src\AblatorDecals\Presets.cs" />
+    <Compile Include="..\..\src\AblatorDecals\BellyPlan.cs" />
     <Compile Include="..\..\src\AblatorDecals\ShieldMath.cs" />
     <Compile Include="..\..\src\AblatorDecals\SurfaceIndex.cs" />
+    <Compile Include="..\..\src\AblatorDecals\CellMap.cs" />
     <Compile Include="..\..\src\AblatorDecals\TilePattern.cs" />
     <Compile Include="..\..\src\AblatorDecals\TileBuilder.cs" />
+    <Compile Include="..\..\src\AblatorDecals\WingEdges.cs" />
+    <Compile Include="..\..\src\AblatorDecals\Noses.cs" />
+    <Compile Include="..\..\src\AblatorDecals\ColliderHull.cs" />
     <Compile Include="..\..\src\AblatorDecals\CoverMesh.cs" />
     <Compile Include="..\..\src\AblatorDecals\TileGlow.cs" />
+    <Compile Include="..\..\src\AblatorDecals\GlowSheet.cs" />
     <Compile Include="..\..\src\AblatorDecals\CharStreaks.cs" />
+    <Compile Include="..\..\src\AblatorDecals\CockpitEdgeBuilder.cs" />
+    <Compile Include="..\..\src\AblatorDecals\PartPredictor.cs" />
+    <Compile Include="..\..\src\AblatorDecals\ReentryWeathering.cs" />
   </ItemGroup>
 
 </Project>

@@ -6,8 +6,6 @@ Language: **English** | [Deutsch](README.de.md)
 
 # Procedural Tiled Heatshield
 
-> **Version 1.13.0 is coming shortly.** This page already describes it. The download is still 1.0.1 and does not have all of these features yet, for example Auto-tile.
-
 **Procedural Tiled Heatshield** (`AblatorDecals`) is a mod for **Kerbal Space Program 1.12.x**. It adds a single surface-attachable part (**Ablative Heat Tiles**, internal name `ablativeDecal`) that procedurally wraps thin 3D thermal protection tiles directly onto your craft's hull — inspired by Starship hexagons and Space Shuttle squares.
 
 Thermally, the decal works as a real ablative heat shield: it absorbs windward convection heat from covered parts, consumes Ablator proportional to tile area and thickness, glows dynamically during reentry, and develops seamless wind-aligned reentry weathering streaks afterward — all while staying a single part.

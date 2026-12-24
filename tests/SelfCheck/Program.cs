@@ -18,9 +18,21 @@ static class Program
     static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "v17") { V162SkinChartCheck(); V17SquareCreaseCheck(); Console.WriteLine("SelfCheck v17 OK"); return 0; } // quick: 1.7 only
+        if (args.Length > 0 && args[0] == "v1121") { V1121Checks(); V1121FixChecks(); Console.WriteLine("SelfCheck v1121 OK"); return 0; } // quick: 1.12.1 only
+        if (args.Length > 0 && args[0] == "glow") { GlowChecks.Run(); return 0; } // quick: glow model and colours only
+        if (args.Length > 0 && args[0] == "v113corner") { V113WingCornerCheck(); Console.WriteLine("SelfCheck v113corner OK"); return 0; } // quick: corner of a bevelled wing only
+        if (args.Length > 0 && args[0] == "perf") { PerformanceCheck(); Console.WriteLine("SelfCheck perf OK"); return 0; } // quick: performance only
+        if (args.Length > 0 && args[0] == "v1123") { V1123ColliderChecks(); Console.WriteLine("SelfCheck v1123 OK"); return 0; } // quick: 1.12.3 only
+        if (args.Length > 0 && args[0] == "v1122") { V1122Checks(); Console.WriteLine("SelfCheck v1122 OK"); return 0; } // quick: 1.12.2 only
         if (args.Length > 0 && args[0] == "v110") { V110Checks(); Console.WriteLine("SelfCheck v110 OK"); return 0; } // quick: 1.10 only
         if (args.Length > 0 && args[0] == "v191") { V191Checks(); Console.WriteLine("SelfCheck v191 OK"); return 0; } // quick: 1.9.1 only
         if (args.Length > 0 && args[0] == "v18") { SmoothHullChecks(); WholeIslandChecks(); Console.WriteLine("SelfCheck v18 OK"); return 0; } // quick: 1.8 only
+        if (args.Length > 1 && args[0] == "only") // one check by its method name (what "parallel" starts)
+        {
+            typeof(Program).GetMethod(args[1], System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).Invoke(null, null);
+            return 0;
+        }
+        if (args.Length > 0 && args[0] == "parallel") return RunParallel(); // every check below, each in its own process
         if (args.Length > 0 && args[0] == "v11") // quick: only the DESIGN-v11 checks
         {
             V11OverlayChecks();
@@ -30,6 +42,7 @@ static class Program
             return 0;
         }
         ShieldMathChecks();
+        ShieldWeightChecks();
         PatternChecks();
         PlaneChecks();
         PlaneOptionChecks();
@@ -47,6 +60,11 @@ static class Program
         FacetSnapChecks();
         SlantedEdgeChecks();
         WingChecks();
+        WholeDeckChecks();
+        WingletChecks();
+        KnifeBevelChecks();
+        DomeChecks();
+        StripBesideWingChecks();
         ChamferStripChecks();
         RibbedChecks();
         TankRimChecks();
@@ -71,18 +89,78 @@ static class Program
         V11OverlayChecks();
         V11RegionChecks();
         V11CoverFileChecks();
+        LocalizationChecks();
+        PresetChecks();
+        BellyDirectionChecks();
         SmoothHullChecks();
         WholeIslandChecks();
         V191Checks();
         V110Checks();
+        V1121Checks();
+        V1121FixChecks();
+        V1123ColliderChecks();
+        V1122Checks();
+        V113HullChecks();
+        V113WindowChecks();
+        V113CoverageChecks();
+        V113CoverEndChecks();
+        V113BandJointChecks();
+        V113StripChecks();
+        V113RoundTankCheck();
+        V113WingTipChecks();
+        V113WingCornerCheck();
+        V113AutoChecks();
+        V113FeetChecks();
+        V113ApronCheck();
+        V113HingeCheck();
+        V113AttachedPartChecks();
+        V113SpeedChecks();
+        V113EffectShaderChecks();
+        V113PriceChecks();
+        V113UnsizedChecks();
+        V113ModuleSetsAllCheck();
         PerformanceCheck();
         GlowChecks.Run();
         Console.WriteLine("SelfCheck OK");
         return 0;
     }
 
+    // The same checks as a plain run, one process per check method on half the cores; the timing check runs alone at the end.
+    static int RunParallel()
+    {
+        var calls = new List<string>();
+        foreach (System.Reflection.MethodInfo m in typeof(Program).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic))
+            if (m.ReturnType == typeof(void) && m.GetParameters().Length == 0 && (m.Name.EndsWith("Checks") || m.Name.EndsWith("Check")) && m.Name != nameof(PerformanceCheck)) calls.Add(m.Name);
+        int failed = 0;
+        void One(string name)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, "only " + name) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }))
+            {
+                var err = p.StandardError.ReadToEndAsync();
+                string text = p.StandardOutput.ReadToEnd();
+                p.WaitForExit();
+                lock (calls)
+                {
+                    Console.Write(text);
+                    Console.WriteLine($"{(p.ExitCode == 0 ? "ok  " : "FAIL")} == {name} ({w.Elapsed.TotalSeconds:F1} s)");
+                    if (p.ExitCode != 0) { failed++; Console.WriteLine(err.Result); }
+                }
+            }
+        }
+        System.Threading.Tasks.Parallel.ForEach(calls, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, One);
+        One(nameof(PerformanceCheck));
+        GlowChecks.Run();
+        Console.WriteLine(failed == 0 ? "SelfCheck OK" : $"SelfCheck: {failed} of {calls.Count + 1} checks FAILED");
+        return failed == 0 ? 0 : 1;
+    }
+
     static void ShieldMathChecks()
     {
+        double full = ShieldMath.Capacity(10, 0.025, 1000, 100);
+        Check(Near(full, 250) && Near(ShieldMath.Capacity(10, 0.025, 1000, 25), 62.5), "capacity changes without changing tile thickness");
+        Check(Near(ShieldMath.Capacity(10, 0.025, 1000, -1), 12.5) && Near(ShieldMath.Capacity(0, 0.025, 1000, 50), 0), "capacity respects minimum and empty cover");
+        Check(Near(ShieldMath.LoadedMassKg(0.005, 10, 0.0015, full, 0.001), 270), "loaded mass includes anchor, tile structure and ablator exactly once");
         Check(ShieldMath.RawCoverage(2, -0.5, 10) == 0, "back side protects nothing");
         Check(Near(ShieldMath.RawCoverage(2, 0.5, 10), 0.1), "projected area");
         Check(ShieldMath.RawCoverage(2, 1, 0) == 0, "zero parent area");
@@ -93,6 +171,26 @@ static class Program
         q = ShieldMath.Absorb(1, 1000, 0.001, 2400, 0.02, out used);
         Check(Near(used, 0.001) && Near(q, 0.001 * 2400 / 0.02), "absorb limited by remaining ablator");
         Check(ShieldMath.Absorb(1, -50, 100, 2400, 0.02, out used) == 0 && used == 0, "cooling flux absorbs nothing");
+        Check(ShieldMath.Absorb(1, double.NaN, 100, 2400, 0.02, out used) == 0 && used == 0 &&
+              ShieldMath.Absorb(1, double.PositiveInfinity, 100, 2400, 0.02, out used) == 0 && used == 0, "1.13: a broken flux never reaches the ablator (mass NaN)");
+    }
+
+    // 1.13: light ablator (150 instead of 1000 u/m3), each unit takes 1000/150 as much heat
+    static void ShieldWeightChecks()
+    {
+        const double kJ = 6000 * 400 * 0.001, eff = 6.666667; // stock ablator; the part config's ablatorEfficiency
+        double heavy = ShieldMath.Capacity(10, 0.025, 1000, 100), light = ShieldMath.Capacity(10, 0.025, 150, 100);
+        Check(Near(heavy * kJ, light * kJ * eff, 1), "the same heat per m2 before and after");
+        Check(Near(ShieldMath.LoadedMassKg(0.005, 10, 0.0015, heavy, 0.001), 270) && Near(ShieldMath.LoadedMassKg(0.001, 10, 0.0015, light, 0.001), 53.5), "10 m2 weigh 53.5 kg instead of 270 kg");
+        ShieldMath.Absorb(0.6, 20000, heavy, kJ, 0.02, out double usedHeavy);
+        double q = ShieldMath.Absorb(0.6, 20000, light, kJ * eff, 0.02, out double usedLight);
+        Check(Near(q, 12000) && Near(usedHeavy / heavy, usedLight / light, 1e-9), "the same share of the ablator goes in the same heat");
+        double k = ShieldMath.UnitScale(1000, 150);
+        Check(Near(heavy * k, light), "a full shield saved by 1.12 is a full light one");
+        Check(Near(ShieldMath.Capacity(10, 0.025, 1000, 40) * k, ShieldMath.Capacity(10, 0.025, 150, 40)), "the capacity setting survives");
+        double max = heavy * 1.7 * k, amount = heavy * 1.7 * 0.35 * k; // scaled by another mod, 35 % left
+        Check(Near(amount / max, 0.35) && Near(max, light * 1.7), "another mod's scale and the used share survive");
+        Check(ShieldMath.UnitScale(150, 150) == 1 && ShieldMath.UnitScale(0, 150) == 1 && ShieldMath.UnitScale(1000, 0) == 1, "converted once: the saved marker makes the next load a no-op");
     }
 
     static void PatternChecks()
@@ -134,6 +232,11 @@ static class Program
         var watch = System.Diagnostics.Stopwatch.StartNew();
         run.R = TileBuilder.Build(index, s, origin, n, u, up, run.T);
         run.Ms = watch.ElapsedMilliseconds;
+        // 1.13: up to 290 tiles lay on one spot of a wing, only in the game: its Mono rounds other than .NET. A check of this file sees such a
+        // fault only when it runs in there (Assembly.LoadFrom + the checks' methods from any test plugin)
+        Vector3 Mid(TileOutline t) => t.Outline.Aggregate((x, y) => x + y) * (500f / t.Outline.Length); // 2 mm; pieces of one tile share its Center; from A = 1000 on: a nose, squeezed flat where a test scene has a sheet without thickness
+        var pile = run.T.Where(t => t.A < 1000 && t.Outline != null && t.Outline.Length > 0).GroupBy(t => (Mathf.RoundToInt(Mid(t).x), Mathf.RoundToInt(Mid(t).y), Mathf.RoundToInt(Mid(t).z))).OrderByDescending(g => g.Count()).FirstOrDefault();
+        if (pile != null && pile.Count() > 3) throw new Exception($"FAIL: {pile.Count()} tiles on one spot at {pile.First().Center}");
         return run;
     }
 
@@ -242,6 +345,39 @@ static class Program
         Run bb = Build(Index(cyl, 0.2f), bs, new Vector3(1.25f, 0, 0), Vector3.right, Vector3.up);
         Check(bb.R.Parts.All(p => p.BinTriangles.Length <= 5 && p.BinTriangles.Length >= 3), $"bins: {bb.R.Parts[0].BinTriangles.Length} glow bins on a cylinder (max 5)");
         Check(Consistent(bb), "bins: areas sum to the covered area, normals unit");
+        // every tile in the nearest group, or the soot has ragged borders on round hulls
+        PartTiles round = Build(Index(cyl, 0.2f), new TileSettings { Width = 2.5f, Height = 3, BinAngleDeg = 18 }, new Vector3(1.25f, 0, 0), Vector3.right, Vector3.up).R.Parts[0];
+        int tops = 0, astray = 0;
+        for (int g = 0; g < round.BinTriangles.Length; g++)
+            for (int i = 0; i < round.BinTriangles[g].Length; i += 3)
+            {
+                Vector3 v0 = round.Vertices[round.BinTriangles[g][i]], n = Vector3.Cross(round.Vertices[round.BinTriangles[g][i + 1]] - v0, round.Vertices[round.BinTriangles[g][i + 2]] - v0).normalized;
+                if (Vector3.Dot(n, new Vector3(v0.x, 0, v0.z).normalized) < 0.99f) continue; // bevels, walls
+                tops++;
+                if (round.BinNormals.Max(x => Vector3.Dot(x, n)) - Vector3.Dot(round.BinNormals[g], n) > 0.02f) astray++;
+            }
+        Check(tops > 500 && astray == 0, $"bins: {astray} of {tops} triangles on a round hull in the wrong group");
+
+        // glow: the blended normals follow the hull itself, across tiles, walls and joints alike; both sides of a thin plate stay apart
+        Vector3[] glow = GlowSheet.Normals(round);
+        float off = 0;
+        foreach (int v in round.BinTriangles.SelectMany(b => b).Concat(round.JointTriangles))
+        {
+            Vector3 p = round.Vertices[v];
+            if (Mathf.Abs(p.y) > 1.2f || Mathf.Abs(Mathf.Atan2(p.z, p.x)) > 0.8f) continue; // the rim has neighbours on one side only
+            off = Mathf.Max(off, Vector3.Angle(glow[v], new Vector3(p.x, 0, p.z)));
+        }
+        Check(off < 2.5f, $"glow: vertex directions on a round hull at most {off:F1} deg off the hull's");
+        Vector3 up = Vector3.up * 0.02f;
+        var plate = new PartTiles
+        {
+            Vertices = new[] { up, up + Vector3.forward * 0.1f, up + Vector3.right * 0.1f, -up, Vector3.right * 0.1f - up, Vector3.forward * 0.1f - up },
+            Normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.down, Vector3.down, Vector3.down },
+            BinTriangles = new[] { new[] { 0, 1, 2 }, new[] { 3, 4, 5 } }, BinNormals = new[] { Vector3.up, Vector3.down },
+            TileAreaVectors = new[] { Vector3.up * 0.005f, Vector3.down * 0.005f }, JointTriangles = new int[0]
+        };
+        Vector3[] sides = GlowSheet.Normals(plate);
+        Check(sides.Take(3).All(n => n.y > 0.99f) && sides.Skip(3).All(n => n.y < -0.99f), "glow: the two sides of a thin plate do not mix");
     }
 
     // ---------- cylinder ----------
@@ -691,6 +827,114 @@ static class Program
         int layers = PlaneCover(t, 2.0f, 3.0f, 0, 1.5f).layers;
         Check(layers <= 1, $"wing tip: no tiles on top of each other (max {layers} layers)");
         Check(t.R.CoveredArea > 7.5f * 0.92f && t.R.CoveredArea < 7.5f * 1.04f, $"wing tip: {t.R.CoveredArea:F2} of 7.5 mÂ² covered");
+    }
+
+    // 1.13: covered height on a wing whose deck falls from z = 0.3 at the root to 0.05 at the trailing edge (underside at z = 0)
+    static void WholeDeckChecks()
+    {
+        Vector3[] v = { new Vector3(0, 0, 0.3f), new Vector3(2, 0, 0.05f), new Vector3(2, 2, 0.05f), new Vector3(0, 2, 0.3f), new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(2, 2, 0), new Vector3(0, 2, 0) };
+        int[] t = { 0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6 };
+        Vector4 Cut(float c, bool follow) => TileBuilder.WholeDeck(new Vector4(0, 0, -1, c), v, t, _ => true, follow);
+        Check(Near(Cut(0.27f, false).w, 0.047f, 1e-5), "whole deck: a cut through the deck moves below its lowest edge");
+        Check(Near(Cut(0.02f, false).w, 0.02f, 1e-6), "whole deck: a cut below the deck stays (edges and far side)");
+        Check(Near(Cut(0.5f, false).w, 0.5f, 1e-6) && Near(Cut(0.5f, true).w, 0.047f, 1e-5), "whole deck: a flap beyond the cut follows only on a wing");
+        Check(Near(TileBuilder.WholeDeck(new Vector4(0, -1, 0, 1), v, t, _ => true, true).w, 1, 1e-6), "whole deck: a fin seen on its edge keeps the straight cut");
+    }
+
+    // 1.13: the RCC strip along the height cut of a tank is whole although a wing sits 15 cm further round
+    static void StripBesideWingChecks()
+    {
+        Mesh tank = Cylinder(0.625f, -1, 1, 24, 0, 0, 1);
+        Mesh wing = Merge(Quad(new Vector3(-1.6f, 0, 0.12f), Vector3.right, Vector3.up * 0.7f, Vector3.forward), Quad(new Vector3(-1.6f, 0, 0.02f), Vector3.right, Vector3.up * 0.7f, Vector3.back));
+        float Strip(Mesh? beside)
+        {
+            var set = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Width = 6, Height = 6, Gap = 0.004f, Thickness = 0.025f, MaxWrapDeg = 100, CarbonBorder = true, CarbonBorderWidth = 0.12f,
+                CutPlanes = new[] { new Vector4(0, 0, -1, 0.25f) }, NeighborPos = beside?.V, NeighborTri = beside?.T };
+            return Build(Index(tank, 0.1f), set, new Vector3(0, 0, 0.625f), Vector3.forward, Vector3.up).R.Parts.Sum(p => p.CarbonBinAreas == null ? 0 : p.CarbonBinAreas.Sum());
+        }
+        float free = Strip(null), beside = Strip(wing);
+        Check(free > 0.3f && Math.Abs(beside - free) < 0.02f * free, $"strip along the height cut beside a wing: {beside:F3} m2, without the wing {free:F3}");
+        Vector3 chord = new Vector3(0, 1.8f, 0.16f); // a wing on the line itself, 5 degrees nose up: its skin crosses the line twice
+        Mesh turned = Merge(Quad(new Vector3(-1.4f, 0, 0.3f), Vector3.right, chord / 2, Vector3.forward), Quad(new Vector3(-1.4f, 0, 0.2f), Vector3.right, chord / 2, Vector3.back));
+        beside = Strip(turned);
+        Check(Math.Abs(beside - free) < 0.02f * free, $"strip along the height cut through a turned wing: {beside:F3} m2, without the wing {free:F3}");
+    }
+
+    // 1.13: decal on a winglet modelled in one piece with a larger deck: its face is no "wall", it gets the lattice of whole hexagons
+    static void WingletChecks()
+    {
+        Mesh m = default;
+        void Bar(Vector3 n, float x0, float z0, float x1, float z1)
+        {
+            Vector3[] p = { new Vector3(x0, -1, z0), new Vector3(x1, -1, z1), new Vector3(x1, 1, z1), new Vector3(x0, 1, z0) };
+            var q = new Mesh { V = p, T = Oriented(p, new[] { 0, 1, 2, 0, 2, 3 }, _ => n) };
+            m = m.V == null ? q : Merge(m, q);
+        }
+        Bar(Vector3.back, -2, 0, 0.1f, 0); Bar(Vector3.right, 0.1f, 0, 0.1f, 1); Bar(Vector3.forward, 0, 1, 0.1f, 1);
+        Bar(Vector3.left, 0, 0.1f, 0, 1); Bar(Vector3.forward, -2, 0.1f, 0, 0.1f);
+        foreach (Vector3 up in new[] { Vector3.up, Vector3.forward })
+        {
+            var set = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Gap = 0.004f, Thickness = 0.025f, Width = 40, Height = 40, MaxWrapDeg = 100, SealHull = true, Wing = true, WingEdge = true };
+            Run r = Build(Index(m, 0.1f), set, new Vector3(0.1f, 0.03f, 0.5f), Vector3.right, up);
+            var face = r.T.Where(t => t.N.x > 0.99f).ToList();
+            Check(r.R.OnSurface && face.Sum(t => t.Area) > 1.8f && face.Count(t => t.Outline.Length == 6) > 100, $"winglet under the decal: {face.Sum(t => t.Area):F2} of 2 m2, {face.Count(t => t.Outline.Length == 6)} hexagons of {face.Count}");
+        }
+    }
+
+    // 1.13: a wing tip bevelled 23 degrees from both sides (winglet3) gets its RCC like one bevelled 26 degrees
+    static void KnifeBevelChecks()
+    {
+        float Rcc(float lean)
+        {
+            float x = 0.6f + 0.05f / Mathf.Tan(lean * Mathf.Deg2Rad);
+            Vector3[] v = { new Vector3(-1, -1, 0.05f), new Vector3(0.6f, -1, 0.05f), new Vector3(x, -1, 0), new Vector3(0.6f, -1, -0.05f), new Vector3(-1, -1, -0.05f),
+                new Vector3(-1, 1, 0.05f), new Vector3(0.6f, 1, 0.05f), new Vector3(x, 1, 0), new Vector3(0.6f, 1, -0.05f), new Vector3(-1, 1, -0.05f) };
+            var t = new List<int>();
+            for (int i = 0; i < 4; i++) t.AddRange(new[] { i, i + 1, i + 6, i, i + 6, i + 5 });
+            var wing = new Mesh { V = v, T = Oriented(v, t.ToArray(), i => new Vector3(0, 0, v[i].z)) };
+            var set = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Gap = 0.004f, Thickness = 0.025f, Width = 40, Height = 40, MaxWrapDeg = 100, Wing = true, WingEdge = true, CarbonBorder = true, CarbonBorderWidth = 0.15f };
+            return Build(Index(wing, 0.1f), set, new Vector3(0, 0, 0.05f), Vector3.forward, Vector3.up).R.Parts.Sum(p => p.CarbonBinAreas == null ? 0 : p.CarbonBinAreas.Sum());
+        }
+        float flat = Rcc(23), steep = Rcc(26);
+        Check(steep > 0.4f && Math.Abs(flat - steep) < 0.1f * steep, $"RCC on a tip bevelled 23 degrees: {flat:F3} m2, 26 degrees {steep:F3}");
+    }
+
+    // 1.13: the closed shield of a docking port: tiles as wide as they are long all the way down its flanks
+    static void DomeChecks()
+    {
+        Mesh dome = Sphere(0.6f, 48, 24);
+        dome.T = Enumerable.Range(0, dome.T.Length / 3).Where(i => dome.T.Skip(3 * i).Take(3).All(k => dome.V[k].y > -0.001f)).SelectMany(i => dome.T.Skip(3 * i).Take(3)).ToArray();
+        for (int i = 0; i < dome.V.Length; i++) dome.V[i].y *= 0.7f;
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+        {
+            (float area, float drawn) Tiles(bool port)
+            {
+                TileSettings os = TileBuilder.OverlaySettings(new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0.004f, Thickness = 0.025f });
+                os.Skin = true;
+                os.FillHull = port;
+                os.WrapN = Vector3.forward;
+                os.WrapOwner = new[] { false };
+                TileResult r = TileBuilder.BuildOverlay(dome.V, dome.T, new int[dome.T.Length / 3], new[] { false }, null, os);
+                float sum = 0, bad = 0;
+                foreach (PartTiles p in r.Parts)
+                    foreach (int[] bin in p.BinTriangles)
+                        for (int i = 0; i + 2 < bin.Length; i += 3)
+                        {
+                            Vector3 e1 = p.Vertices[bin[i + 1]] - p.Vertices[bin[i]], e2 = p.Vertices[bin[i + 2]] - p.Vertices[bin[i]];
+                            Vector2 u1 = p.Uvs[bin[i + 1]] - p.Uvs[bin[i]], u2 = p.Uvs[bin[i + 2]] - p.Uvs[bin[i]];
+                            float d = u1.x * u2.y - u1.y * u2.x, a = Vector3.Cross(e1, e2).magnitude / 2;
+                            if (Math.Abs(d) < 1e-9f || a < 1e-6f) continue;
+                            Vector3 du = (e1 * u2.y - e2 * u1.y) / d, dv = (e2 * u1.x - e1 * u2.x) / d;
+                            float half = (du.sqrMagnitude + dv.sqrMagnitude) / 2, off = Mathf.Sqrt(Mathf.Pow((du.sqrMagnitude - dv.sqrMagnitude) / 2, 2) + Mathf.Pow(Vector3.Dot(du, dv), 2));
+                            sum += a;
+                            if (half + off > 4 * (half - off)) bad += a; // more than twice as long as wide
+                        }
+                return (sum, bad / Math.Max(sum, 1e-6f));
+            }
+            var before = Tiles(false);
+            var now = Tiles(true);
+            Check(now.area > 1 && now.drawn < 0.02f, $"dome of a docking port, {shape}: {now.drawn:P1} of {now.area:F2} m2 in tiles twice as long as wide (laid on from the side {before.drawn:P1} of {before.area:F2})");
+        }
     }
 
     // Review 2, B: plate edge like the structural wing: top, a 31Â° chamfer 5 cm wide, a 66Â° face 3 cm wide, then a
@@ -1175,7 +1419,8 @@ static class Program
                     inside++;
                     if (b.T.Any(t => InPoly(t.Hull, p))) cov++;
                 }
-            Check(worst <= 0.002f && cov >= 0.97f * inside && ValidMesh(b), $"v11 region band {shape}: tiles end on both band edges (worst {worst * 1000:F1} mm beyond), {100f * cov / inside:F1} % of the band covered");
+            // 1.13: 2.5 mm (was 2): a tile that took over a sliver beside it is up to 1.9 cells long, its straight cut spans more of the curve
+            Check(worst <= 0.0025f && cov >= 0.97f * inside && ValidMesh(b), $"v11 region band {shape}: tiles end on both band edges (worst {worst * 1000:F1} mm beyond), {100f * cov / inside:F1} % of the band covered");
         }
         // G3: an RCS cube keep-out (half size 0.12) is cut out round: no tile within the ball, the cover closes in up to it
         foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
@@ -1195,6 +1440,102 @@ static class Program
                 }
             Check(closest >= rIn - 0.003f && cov >= 0.95f * ring, $"v11 round RCS cut-out {shape}: nearest tile {closest * 1000:F0} mm from the nozzle (circle {rIn * 1000:F0} mm), {100f * cov / ring:F1} % of the ring 3..10 cm outside it covered");
         }
+    }
+
+    static void BellyDirectionChecks()
+    {
+        Vector3 axis = Vector3.forward;
+        Check(BellyDirection.FromGear(axis, Vector3.zero, Vector3.back, Vector3.zero, 0) == Vector3.down, "auto: floor fallback");
+        Check(BellyDirection.FromGear(axis, Vector3.right, Vector3.back, Vector3.zero, 0) == Vector3.right, "auto: rolled cockpit");
+        Check(BellyDirection.FromGear(axis, Vector3.zero, Vector3.back, new Vector3(0, -2, 1), 3) == Vector3.down, "auto: ignore wheel offset along fuselage");
+        Check(BellyDirection.FromGear(axis, Vector3.up, Vector3.back, Vector3.down * 2, 3) == Vector3.down, "auto: wheels resolve inverted command reference");
+        Check(BellyDirection.FromGear(axis, Vector3.zero, Vector3.back, Vector3.right, 1) == Vector3.down, "auto: a single side wheel is ambiguous");
+        Check(BellyDirection.FromGear(Vector3.up, Vector3.zero, Vector3.back, Vector3.zero, 6) == Vector3.back, "auto: an upright rocket on legs is tiled along one side, not from below");
+    }
+
+    static void PresetChecks()
+    {
+        var saved = System.Globalization.CultureInfo.CurrentCulture;
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "AblatorDecals-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+            var data = new TilePreset { Name = "Flügel 02" };
+            foreach (TileOption option in TileOption.All) data.Values[option.Key] = option.Default;
+            string encoded = data.Encode();
+            TilePreset roundTrip = TilePreset.Decode(encoded);
+            Check(roundTrip != null && roundTrip.Groups == TileGroup.All && roundTrip.Name == data.Name &&
+                roundTrip.Values.SequenceEqual(data.Values) && encoded.Contains("tileSize = 0.1\n"), "presets: invariant ConfigNode round trip");
+            var limited = TilePreset.Decode(encoded.Replace("tileSize = 0.1", "tileSize = 0,102")
+                .Replace("capacity = 100", "capacity = -5").Replace("maxWrap = 100", "maxWrap = 999")
+                .Replace("finish = Black", "finish = Unavailable"));
+            Check(limited.Values["capacity"] == "5" && limited.Values["maxWrap"] == "180" &&
+                limited.Values["tileSize"] == "0.1" && limited.Values["finish"] == "Unavailable", "presets: clamp, snap, decimal comma, optional finish");
+            foreach (string bad in new[] { "", "{}", encoded + "\npart = bad", encoded.Replace("version = 1", "version = 2"),
+                encoded.Replace("pattern = Hex", "pattern = Unknown"), encoded.Replace("0.025", "NaN"), encoded.Replace("0.025", "Infinity"),
+                encoded.Replace("0.025", "1,2,3"), encoded.Replace("Flügel 02", "../unsafe"), encoded.Replace("}", "capacity = 100\n}"), new string('x', 20000) })
+                Check(TilePreset.Decode(bad) == null, "presets: reject malformed import");
+            Check(new[] { "", " . ", "bad/name", "a\\b", "x:y", "A\nB", "x=", "test.", "<tag>", new string('X', 49) }
+                .All(x => !TilePreset.ValidName(x)) && TilePreset.ValidName("Mk-2 (Zürich)"), "presets: safe names");
+            Check(TilePreset.Merge("Hex", "Hex") == "Hex" && TilePreset.Merge(TilePreset.Merge("Hex", "Square"), "Hex") == null,
+                "presets: mixed stays mixed");
+            var store = new PresetStore(root);
+            store.Save(data);
+            Check(store.NameUsed("FLÜGEL 02") && !store.NameUsed("Flügel 02", data), "presets: duplicate names");
+            var changed = new TilePreset { Name = "Shuttle 02", Values = { { "weathering", "50" } } };
+            store.Save(changed, data);
+            store.WriteState("before");
+            store.WriteState("after");
+            var restored = new PresetStore(root);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "broken.cfg"), "bad");
+            Check(!restored.Load() && restored.Items.Count == 1 && restored.Items[0].Id == data.Id &&
+                restored.Items[0].Name == changed.Name && restored.Items[0].Groups == TileGroup.Look &&
+                restored.ReadState() == "after" && System.IO.Directory.GetFiles(root, "*.tmp").Length == 0, "presets: atomic replacement, rename, corrupt neighbour and restart");
+            restored.Delete(restored.Items[0]);
+            Check(!System.IO.File.Exists(System.IO.Path.Combine(root, data.Id)), "presets: delete only selected file");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = saved;
+            if (System.IO.Directory.Exists(root))
+            {
+                foreach (string file in System.IO.Directory.GetFiles(root)) System.IO.File.Delete(file);
+                System.IO.Directory.Delete(root);
+            }
+        }
+    }
+
+    // 1.13: both language files hold the same keys, every key is used and every used key exists (keys built from a prefix, as in
+    // L + "finish_" + name, count for all keys with that prefix), Swiss spelling in German
+    static void LocalizationChecks()
+    {
+        string dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "GameData", "AblatorDecals", "Localization"))) dir = System.IO.Path.GetDirectoryName(dir);
+        Check(dir != null, "localization: folder GameData/AblatorDecals/Localization found");
+        string mod = System.IO.Path.Combine(dir, "GameData", "AblatorDecals"), loc = System.IO.Path.Combine(mod, "Localization");
+        string de = System.IO.File.ReadAllText(System.IO.Path.Combine(loc, "de-de.cfg")), en = System.IO.File.ReadAllText(System.IO.Path.Combine(loc, "en-us.cfg"));
+        List<string> Keys(string text, string pattern) =>
+            System.Text.RegularExpressions.Regex.Matches(text, pattern).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Groups[1].Value).ToList();
+        List<string> keys = Keys(en, @"#LOC_AblatorDecals_(\w+)\s*=");
+        Check(keys.Count > 50 && keys.Distinct().Count() == keys.Count && keys.SequenceEqual(Keys(de, @"#LOC_AblatorDecals_(\w+)\s*=")), $"localization: the same {keys.Count} keys in English and German");
+        Check(!de.Contains("\u00df"), "localization: no sharp s in German");
+        string code = string.Join("\n", System.IO.Directory.GetFiles(System.IO.Path.Combine(dir, "src", "AblatorDecals"), "*.cs").Select(System.IO.File.ReadAllText));
+        string cfg = string.Join("\n", System.IO.Directory.GetFiles(mod, "*.cfg", System.IO.SearchOption.AllDirectories).Where(f => !f.StartsWith(loc)).Select(System.IO.File.ReadAllText));
+        var used = new HashSet<string>(Keys(code, @"\bL \+ ""(\w+)""").Concat(Keys(code + cfg, @"#LOC_AblatorDecals_(\w+)")).Concat(Keys(code, @"""(status_\w+)""")));
+        used.UnionWith(Keys(code, @"""(ui_\w+|app_title|app_presets|preset_|premade)"""));
+        foreach (TileOption option in TileOption.All)
+        {
+            used.Add("ui_help_" + option.Key);
+            used.Add(option.Key);
+            // TilePanel.ChoiceName, with its two exceptions
+            if (option.Choices != null && option.Key != "tileShedding") used.UnionWith(option.Choices.Select(v => option.Key + "_" + (v == "True" ? "on" : v == "False" ? "off" : v.ToLowerInvariant())));
+        }
+        for (int i = 0; i < 4; ++i) used.Add("ui_title" + i);
+        used.Remove("ui_title");
+        string[] missing = used.Where(u => u.EndsWith("_") ? !keys.Any(k => k.StartsWith(u)) : !keys.Contains(u)).ToArray();
+        Check(missing.Length == 0, $"localization: every used key exists ({string.Join(", ", missing)})");
+        string[] dead = keys.Where(k => !used.Contains(k) && !used.Any(u => u.EndsWith("_") && k.StartsWith(u))).ToArray();
+        Check(dead.Length == 0, $"localization: every key is used ({string.Join(", ", dead)})");
     }
 
     // pre-made cockpit covers (GameData/AblatorDecals/Covers): load, plausible tile count and area, mesh inside the cockpit's bounds
@@ -1223,8 +1564,9 @@ static class Program
                 CoverMesh.Write(ms, r);
                 bool same = ms.ToArray().SequenceEqual(data);
                 bool consistent = r.Parts.All(p => p.BinTriangles.All(b => b.All(i => i >= 0 && i < p.Vertices.Length)) && p.Normals.Length == p.Vertices.Length && p.Uvs.Length == p.Vertices.Length);
-                Check(r.TileCount > (kv.Key == "Mark1Cockpit" ? 200 : 500) && r.CoveredArea >= kv.Value.minArea && r.CoveredArea <= kv.Value.maxArea && inside && same && consistent,
-                    $"v11 cover file {kv.Key}_{shape}: {r.TileCount} tiles, {r.CoveredArea:F1} m2, inside the part, indices valid, writes back identically");
+                bool hulls = r.Colliders.Length > 0 && r.Colliders.All(b => b.Hull != null && b.Hull.Length >= 6 && b.Hull.Length % 2 == 0);
+                Check(r.TileCount > (kv.Key == "Mark1Cockpit" ? 200 : 500) && r.CoveredArea >= kv.Value.minArea && r.CoveredArea <= kv.Value.maxArea && inside && same && consistent && hulls,
+                    $"v11 cover file {kv.Key}_{shape}: {r.TileCount} tiles, {r.CoveredArea:F1} m2, {r.Colliders.Length} prism colliders, inside the part ({inside}), indices valid ({consistent}, {hulls}), writes back identically ({same})");
             }
     }
 
@@ -1422,6 +1764,52 @@ static class Program
         Check(best < 1500 && verts < 450000, $"performance: built in {best} ms (< 1500), {verts} vertices (< 450 000)");
     }
 
+    // 1.13: what keeps placing smooth on a slow PC: the cells give the same entries in the same order as lists would, the many slivers of a
+    // finely rounded wing edge no longer cost the cube of their number, and the editor's builds leave out the flight colliders
+    static void V113SpeedChecks()
+    {
+        var map = new CellMap();
+        var lists = new Dictionary<long, List<int>>();
+        var rnd = new System.Random(1);
+        for (int i = 0; i < 20000; i++)
+        {
+            long key = CellMap.Key(rnd.Next(-9, 9), rnd.Next(-9, 9), rnd.Next(-9, 9));
+            map.Add(key, i);
+            if (!lists.TryGetValue(key, out List<int> l)) lists[key] = l = new List<int>();
+            l.Add(i);
+        }
+        bool same = map.Cells == lists.Count && map.First(CellMap.Key(9, 0, 0)) == 0;
+        foreach (var c in lists)
+        {
+            int e = map.First(c.Key);
+            foreach (int v in c.Value) { same &= e != 0 && map.Entries[e].Value == v; e = map.Entries[e].Next; }
+            same &= e == 0;
+        }
+        Check(same, $"v113 speed: {lists.Count} grid cells hold what was put in, in that order");
+
+        const int seg = 40, rows = 160;
+        var pts = new List<Vector3>();
+        var tri = new List<int>();
+        var prof = new List<Vector2> { new Vector2(-0.8f, 0.09f), new Vector2(0, 0.09f) };
+        for (int i = 0; i <= seg; i++) prof.Add(new Vector2(0.8f + 0.1f * Mathf.Sin(Mathf.PI * i / seg), 0.09f * Mathf.Cos(Mathf.PI * i / seg)));
+        prof.Add(new Vector2(0, -0.09f));
+        prof.Add(new Vector2(-0.8f, -0.09f));
+        int m = prof.Count;
+        for (int j = 0; j <= rows; j++) foreach (Vector2 q in prof) pts.Add(new Vector3(q.x, -1.2f + 2.4f * j / rows, q.y));
+        for (int j = 0; j < rows; j++) for (int i = 0; i < m; i++) { int a = j * m + i, b = j * m + (i + 1) % m; tri.AddRange(new[] { a, b + m, b, a, a + m, b + m }); }
+        for (int i = 1; i + 1 < m; i++) tri.AddRange(new[] { 0, i, i + 1, rows * m, rows * m + i + 1, rows * m + i });
+        Mesh wing = new Mesh { V = pts.ToArray(), T = tri.ToArray() };
+        var set = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Gap = 0.004f, Thickness = 0.025f, Width = 40, Height = 40, MaxWrapDeg = 180, SealHull = true, Wing = true, WingEdge = true };
+        Run Lay() => Build(Index(wing, 0.1f, 60), set, new Vector3(0.1f, -0.5f, 0.09f), Vector3.forward, Vector3.up);
+        Run flight = Lay();
+        set.MaxColliders = 0;
+        Run editor = Lay();
+        long ms = Math.Min(flight.Ms, editor.Ms);
+        Check(ms < 10000 && editor.R.TileCount > 300, $"v113 speed: wing with a finely rounded edge, {editor.R.TileCount} tiles in {ms} ms (< 10 000)");
+        Check(flight.R.Colliders.Length > 0 && editor.R.Colliders.Length == 0 && flight.VertexCount == editor.VertexCount && flight.R.TileCount == editor.R.TileCount,
+            $"v113 speed: {flight.R.Colliders.Length} colliders for the flight, {editor.R.Colliders.Length} in the editor, same {editor.VertexCount} vertices");
+    }
+
     // ---------- measuring ----------
 
     static int AtlasCell(Vector2 uv, int cols, int rows)
@@ -1588,11 +1976,13 @@ static class Program
         minGap = float.MaxValue;
         foreach (TileOutline t in full)
         {
-            Vector2[] a = Flat(t.Outline, t.TopPoint, t.N);
             foreach (TileOutline o in Around(d, t.Center, cell))
             {
                 if (o == t || (o.Center - t.Center).magnitude > 1.3f * s || Vector3.Dot(o.N, t.N) < 0.3f) continue;
-                Vector2[] c = Flat(o.Outline.Select(p => p - t.N * Vector3.Dot(p - t.TopPoint, t.N)).ToArray(), t.TopPoint, t.N);
+                // 1.13: seen along the normal of the pair: along that of one tile a 1.5 mm step between two tops on the same joint plane
+                // counted as an overlap of 0.07 mm
+                Vector3 n = (t.N + o.N).normalized;
+                Vector2[] a = Flat(t.Outline, t.TopPoint, n), c = Flat(o.Outline, t.TopPoint, n);
                 float inter = ClipArea(a, c);
                 if (inter > 5e-6f) overlaps++; // 0.05 cmÂ²: sub-millimetre slivers from projecting tilted outlines are tolerated
                 float pd = PolyDistance(a, c);
@@ -1663,8 +2053,8 @@ static class Program
     }
 
     // Does the ray from hull point p along n hit a tile outline or joint sheet?
-    static Dictionary<long, List<TileOutline>> coverCache;
-    static Run coverRun;
+    [ThreadStatic] static Dictionary<long, List<TileOutline>> coverCache;
+    [ThreadStatic] static Run coverRun;
     static bool CoveredAt(Run b, Vector3 p, Vector3 n)
     {
         if (coverRun != b) { coverRun = b; coverCache = Bucket(b.T, 0.3f); }
@@ -1687,17 +2077,17 @@ static class Program
 
     static bool InPolygonLoose(Vector3[] poly, Vector3 n, Vector3 v) => Inside2(Flat(poly, poly[0], n), Flat(new[] { v }, poly[0], n)[0], -1e-5f);
 
-    static bool ValidMesh(Run b)
+    static bool ValidMesh(Run b, bool joints = true) // joints: false on wings with RCC, whose bed has 1.5 mm skirts with mixed normals
     {
         foreach (PartTiles p in b.R.Parts)
         {
             if (p.Vertices.Length != p.Normals.Length || p.Vertices.Length != p.Uvs.Length) return false;
-            foreach (int[] tris in p.BinTriangles.Concat(new[] { p.JointTriangles, p.BackTriangles }))
+            foreach (int[] tris in p.BinTriangles.Concat(joints ? new[] { p.JointTriangles, p.BackTriangles } : new[] { p.BackTriangles }))
             {
                 if (tris.Length % 3 != 0) return false;
                 for (int i = 0; i < tris.Length; i += 3)
                 {
-                    if (tris.Skip(i).Take(3).Any(k => k < 0 || k >= p.Vertices.Length)) return false;
+                    for (int j = i; j < i + 3; j++) if (tris[j] < 0 || tris[j] >= p.Vertices.Length) return false;
                     Vector3 p0 = p.Vertices[tris[i]], p1 = p.Vertices[tris[i + 1]], p2 = p.Vertices[tris[i + 2]];
                     Vector3 face = Vector3.Cross(p1 - p0, p2 - p0);
                     Vector3 vn = p.Normals[tris[i]] + p.Normals[tris[i + 1]] + p.Normals[tris[i + 2]];
@@ -1970,6 +2360,284 @@ static class Program
         Check(ValidMesh(with), "whole part islands: mesh valid");
     }
 
+    // 1.12.1: hollow cargo bay interior filter, thin normal/depth-clustered colliders, Space Shuttle RCC / Hex Carbon
+    // borders with neighbor & hollow-bay root suppression, and CoverMesh v2 round-trip.
+    static void V1121Checks()
+    {
+        // 1) CargoBayInnerFace: outer skin kept; inner wall, vertical door-seam thickness face, and inward bulkhead dropped
+        Vector3 c = Vector3.zero;
+        Check(!TileBuilder.CargoBayInnerFace(new Vector3(1.5f, 0, -0.1f), new Vector3(1.5f, 1, -0.1f), new Vector3(1.5f, 0, 0.1f), c),
+            "v1.12.1 cargo bay: outer hull face kept");
+        Check(TileBuilder.CargoBayInnerFace(new Vector3(1.4f, 0, 0.1f), new Vector3(1.4f, 1, 0.1f), new Vector3(1.4f, 0, -0.1f), c),
+            "v1.12.1 cargo bay: inward cavity wall dropped");
+        Check(TileBuilder.CargoBayInnerFace(new Vector3(1.4f, 0, 0), new Vector3(1.5f, 0, 0), new Vector3(1.5f, 1, 0), c),
+            "v1.12.1 cargo bay: radial door-closing seam face dropped");
+        Check(TileBuilder.CargoBayInnerFace(new Vector3(0, 1.5f, 0), new Vector3(0.5f, 1.5f, 0), new Vector3(0, 1.5f, 0.5f), c),
+            "v1.12.1 cargo bay: inward axial bulkhead dropped");
+        Check(!TileBuilder.CargoBayInnerFace(new Vector3(0, 1.5f, 0), new Vector3(0, 1.5f, 0.5f), new Vector3(0.5f, 1.5f, 0), c),
+            "v1.12.1 cargo bay: outward axial end cap kept");
+        Check(TileBuilder.CargoBayInnerFace(c, Vector3.forward, Vector3.right, c, true),
+            "Mk3 shell: no tiles on the central axial reinforcement ring");
+        Check(!TileBuilder.IntakeOpening(c, Vector3.right, Vector3.up, c, Vector3.forward, 0f) &&
+            TileBuilder.IntakeOpening(c, Vector3.right, Vector3.up - Vector3.forward * 0.08f, c, Vector3.forward, 0f),
+            "Intake: keep a flush lip and reject a duct triangle sharing its front edge");
+        var skinSettings = TileBuilder.OverlaySettings(new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Thickness = 0.1f });
+        skinSettings.Skin = true;
+        Vector3[] doorVerts = { new Vector3(-1, -1, 1), new Vector3(1, -1, 1), new Vector3(1, 1, 1), new Vector3(-1, 1, 1) };
+        int[] doorTris = { 0, 1, 2, 0, 2, 3 };
+        TileResult doors = TileBuilder.BuildOverlay(doorVerts, doorTris, new[] { 0, 1 }, new[] { false, false }, new[] { true, true }, skinSettings);
+        Check(doors.Parts.Length == 2 && doors.Colliders.Length == 0 && doors.Parts.All(p =>
+            p.Vertices.Count(v => Math.Abs(v.z - 1) < 0.0001f) >= 6), "Opening bay: each door has its own seam wall and no internal collider");
+        skinSettings.IntakeSkin = true;
+        TileResult lip = TileBuilder.BuildOverlay(doorVerts, doorTris, new[] { 0, 0 }, new[] { false }, null, skinSettings);
+        Check(lip.Parts.Length == 1 && lip.Parts[0].Vertices.Max(v => v.z) <= 1.0181f && lip.CoveredArea > 3.99f,
+            "Intake: a 10 cm shield tapers to at most 18 mm on the duct rim");
+
+        // 2) Thin normal/depth-clustered exterior colliders on a 135-deg wrapped hollow cylinder: never protrude into interior
+        const float r = 1.25f;
+        Mesh cyl = Cylinder(r, -2f, 2f, 64, 0, 0, 0);
+        var colSet = new TileSettings { Shape = TileShape.Square, TileSize = 0.16f, Width = 8f, Height = 3.5f, MaxWrapDeg = 135, Thickness = 0.025f, Unrolled = false };
+        Run colRun = Build(Index(cyl, 0.16f), colSet, new Vector3(r, 0, 0), Vector3.right, Vector3.up);
+        float maxBoxZ = colRun.R.Colliders.Length > 0 ? colRun.R.Colliders.Max(b => b.Size.z) : 99f;
+        float minCornerR = float.MaxValue;
+        foreach (TileBuilder.Box b in colRun.R.Colliders)
+        {
+            Vector3 fwd = b.Forward.normalized;
+            Vector3 up = (b.Up - fwd * Vector3.Dot(b.Up, fwd)).normalized;
+            Vector3 right = Vector3.Cross(up, fwd).normalized;
+            Vector3 hs = b.Size * 0.5f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                    {
+                        Vector3 pt = b.Center + right * (sx * hs.x) + up * (sy * hs.y) + fwd * (sz * hs.z);
+                        minCornerR = Math.Min(minCornerR, new Vector2(pt.x, pt.z).magnitude);
+                    }
+        }
+        Check(colRun.R.Colliders.Length > 4 && maxBoxZ <= 0.085f, $"v1.12.1 colliders: {colRun.R.Colliders.Length} thin exterior boxes (max thickness {maxBoxZ * 1000:F1} mm <= 85 mm)");
+        Check(minCornerR >= r - 0.12f, $"v1.12.1 colliders: hollow bay interior clear (innermost corner r={minCornerR:F3} m >= {r - 0.12f:F3} m)");
+
+        // 3) Space Shuttle RCC (Square) & Hex Carbon border: valid geometry, neighbor & hollow-bay root suppression, CoverMesh v2 round-trip
+        Mesh BoxMesh(Vector3 lo, Vector3 hi)
+        {
+            Vector3[] v = {
+                new Vector3(lo.x, lo.y, lo.z), new Vector3(hi.x, lo.y, lo.z), new Vector3(hi.x, hi.y, lo.z), new Vector3(lo.x, hi.y, lo.z),
+                new Vector3(lo.x, lo.y, hi.z), new Vector3(hi.x, lo.y, hi.z), new Vector3(hi.x, hi.y, hi.z), new Vector3(lo.x, hi.y, hi.z)
+            };
+            int[] t = { 0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4, 2,3,7, 2,7,6, 0,4,7, 0,7,3, 1,2,6, 1,6,5 };
+            return new Mesh { V = v, T = t };
+        }
+        Mesh wing = BoxMesh(new Vector3(-1f, -1f, -0.06f), new Vector3(1f, 1f, 0.06f));
+        // Neighbor wing abutting +X (x: 1.01..2.5) AND hollow fuselage enclosing -X root (x: -2.8..-0.85, z: -0.6..+0.6)
+        Mesh nbWing = BoxMesh(new Vector3(1.01f, -1f, -0.06f), new Vector3(2.5f, 1f, 0.06f));
+        Mesh nbBay = BoxMesh(new Vector3(-2.8f, -1.5f, -0.6f), new Vector3(-0.85f, 1.5f, 0.6f));
+        Mesh neighbors = Merge(nbWing, nbBay);
+        foreach (TileShape shape in new[] { TileShape.Square, TileShape.Hex })
+        {
+            var cs = new TileSettings
+            {
+                Shape = shape, TileSize = 0.14f, Width = 3f, Height = 3f, MaxWrapDeg = 100, Gap = 0.004f, Thickness = 0.025f,
+                Unrolled = false, CarbonBorder = true, CarbonBorderWidth = shape == TileShape.Hex ? 0.12f : 0.16f,
+                NeighborPos = neighbors.V, NeighborTri = neighbors.T
+            };
+            Run cr = Build(Index(wing, 0.14f), cs, new Vector3(0, 0, 0.06f), Vector3.forward, Vector3.up);
+            int cTris = cr.R.Parts.Sum(p => p.CarbonBinTriangles != null ? p.CarbonBinTriangles.Sum(b => b.Length) / 3 : 0);
+            float cArea = cr.R.Parts.Sum(p => p.CarbonBinAreas != null ? p.CarbonBinAreas.Sum() : 0f);
+            Check(cr.R.OnSurface && cTris > 20 && cArea > 0.3f, $"v1.12.1 carbon border {shape}: {cTris} carbon tris, {cArea:F2} m2");
+            // Verify open-air +Y / -Y edges have carbon, while abutting +X wing seam & buried -X bay root have ZERO carbon along their middle
+            var cVerts = new List<Vector3>();
+            foreach (PartTiles p in cr.R.Parts)
+                if (p.CarbonBinTriangles != null)
+                    foreach (int[] b in p.CarbonBinTriangles)
+                        foreach (int vi in b) cVerts.Add(p.Vertices[vi]);
+            int onOpenEdge = cVerts.Count(v => Math.Abs(v.x) < 0.5f && Math.Abs(v.y) > 0.85f);
+            int onAbuttingWing = cVerts.Count(v => v.x > 0.85f && Math.Abs(v.y) < 0.55f);
+            int onBuriedRoot = cVerts.Count(v => v.x < -0.85f && Math.Abs(v.y) < 0.55f);
+            Check(onOpenEdge > 20 && onAbuttingWing == 0 && onBuriedRoot == 0,
+                $"v1.12.1 carbon border {shape}: open air kept ({onOpenEdge} verts), abutting wing seam suppressed ({onAbuttingWing}), buried root suppressed ({onBuriedRoot})");
+
+            cs.WingEdge = true;
+            var rim = Build(Index(wing, 0.14f), cs, new Vector3(0, 0, 0.06f), Vector3.forward, Vector3.up).R;
+            cs.SealHull = true;
+            var sealedRim = Build(Index(wing, 0.14f), cs, new Vector3(0, 0, 0.06f), Vector3.forward, Vector3.up).R;
+            var edgeVertices = sealedRim.Parts.SelectMany(p => p.CarbonBinTriangles.SelectMany(b => b.Select(i => p.Vertices[i]))).ToList();
+            Check(edgeVertices.Any(p => p.z < -0.07f && Math.Abs(p.x) < 0.5f && p.y > 0.82f) &&
+                !edgeVertices.Any(p => p.z < -0.06f && Math.Abs(p.y) < 0.5f && Math.Abs(p.x) < 0.5f),
+                $"Wing {shape}: RCC returns over the lip and leaves the reverse deck free");
+            Check(!edgeVertices.Any(p => Math.Abs(p.x) > 0.85f && Math.Abs(p.y) < 0.55f),
+                $"Wing {shape}: no return across the buried root or adjacent wing");
+            Check(rim.CoveredArea == sealedRim.CoveredArea && rim.Colliders.Length == sealedRim.Colliders.Length &&
+                rim.TileCount == sealedRim.TileCount && sealedRim.Parts.Sum(p => p.JointTriangles.Length) > 0,
+                $"Wing {shape}: backing adds no shield area or colliders");
+            Mesh partial = BoxMesh(new Vector3(1.01f, -1f, -0.06f), new Vector3(2.5f, 0.5f, 0.06f));
+            cs.NeighborPos = partial.V; cs.NeighborTri = partial.T;
+            var joined = Build(Index(wing, 0.14f), cs, new Vector3(0, 0, 0.06f), Vector3.forward, Vector3.up).R;
+            var side = joined.Parts.SelectMany(p => p.CarbonBinTriangles.SelectMany(b => b.Select(i => p.Vertices[i]))).Where(p => p.x >= 0.999f).ToList();
+            Check(side.Any(p => p.y > 0.45f && p.y < 0.8f) && !side.Any(p => Math.Abs(p.y) < 0.3f),
+                $"Wing {shape}: part-way neighbour leaves the exposed bevel covered");
+
+            // CoverMesh v2 serialization & Transform round-trip with CarbonBinTriangles
+            using (var ms = new System.IO.MemoryStream())
+            {
+                CoverMesh.Write(ms, cr.R);
+                TileResult back = CoverMesh.Read(ms.ToArray());
+                int backCTris = back.Parts.Sum(p => p.CarbonBinTriangles != null ? p.CarbonBinTriangles.Sum(b => b.Length) / 3 : 0);
+                TileResult xform = CoverMesh.Transform(back, Matrix4x4.Translate(new Vector3(1, 2, 3)));
+                int xfCTris = xform.Parts.Sum(p => p.CarbonBinTriangles != null ? p.CarbonBinTriangles.Sum(b => b.Length) / 3 : 0);
+                Check(backCTris == cTris && xfCTris == cTris, $"v1.12.1 CoverMesh v2 {shape}: carbon bins round-trip & transform intact ({cTris} tris)");
+            }
+        }
+    }
+
+    // 1.12.1 playtest fixes: RCC carbon border only on open-air edges (never around keep-outs, obstacles or recesses), full-edge
+    // wing wrap over the leading edge apex, recessed stack nodes (adapterEngines), and carbon rebuild timings.
+    static void V1121FixChecks()
+    {
+        var qv = new List<Vector3>();
+        var qt = new List<int>();
+        void Q(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n)
+        {
+            int o = qv.Count;
+            qv.AddRange(new[] { a, b, c, d });
+            qt.AddRange(Oriented(new[] { a, b, c, d }, new[] { 0, 1, 2, 0, 2, 3 }, _ => n).Select(i => i + o));
+        }
+        Mesh Take() { var m = new Mesh { V = qv.ToArray(), T = qt.ToArray() }; qv.Clear(); qt.Clear(); return m; }
+
+        // 1) Thick slab (1.2 m along the decal normal: not a wing) tiled on top at wrap 80: a window/hatch keep-out box, a glued
+        // obstacle (hinge, RCS block) and a recessed well (walls past the wrap) inside the cover: zero carbon around any of them,
+        // the open-air rim of the top face carbon all round, and no tile lost next to the obstacle compared to RCC off.
+        const float H = 0.6f, E = 1.2f, G = 0.4f;
+        for (int i = 0; i < 6; i++)
+            for (int j = 0; j < 6; j++)
+            {
+                float x0 = -E + i * G, y0 = -E + j * G;
+                if (i == 4 && j == 2) continue; // the well: x 0.4..0.8, y -0.4..0
+                Q(new Vector3(x0, y0, H), new Vector3(x0 + G, y0, H), new Vector3(x0 + G, y0 + G, H), new Vector3(x0, y0 + G, H), Vector3.forward);
+            }
+        const float wd = 0.15f;
+        Vector3 w0 = new Vector3(0.4f, -0.4f, H), w1 = new Vector3(0.8f, -0.4f, H), w2 = new Vector3(0.8f, 0, H), w3 = new Vector3(0.4f, 0, H), dn = Vector3.back * wd;
+        Q(w0 + dn, w1 + dn, w2 + dn, w3 + dn, Vector3.forward);     // floor
+        Q(w0, w1, w1 + dn, w0 + dn, Vector3.up);                     // walls face into the well
+        Q(w1, w2, w2 + dn, w1 + dn, Vector3.left);
+        Q(w2, w3, w3 + dn, w2 + dn, Vector3.down);
+        Q(w3, w0, w0 + dn, w3 + dn, Vector3.right);
+        Vector3 c0 = new Vector3(-E, -E, -H), c1 = new Vector3(E, -E, -H), c2 = new Vector3(E, E, -H), c3 = new Vector3(-E, E, -H), up2 = Vector3.forward * 2 * H;
+        Q(c0, c1, c1 + up2, c0 + up2, Vector3.down);
+        Q(c1, c2, c2 + up2, c1 + up2, Vector3.right);
+        Q(c2, c3, c3 + up2, c2 + up2, Vector3.up);
+        Q(c3, c0, c0 + up2, c3 + up2, Vector3.left);
+        Q(c0, c1, c2, c3, Vector3.back);
+        Mesh slab = Take();
+        // obstacle (owner 1): a 0.3 m box standing on the top face at (-0.6, -0.6)
+        Vector3 ob = new Vector3(-0.6f, -0.6f, H);
+        Vector3 b0 = ob + new Vector3(-0.15f, -0.15f, 0), b1 = ob + new Vector3(0.15f, -0.15f, 0), b2 = ob + new Vector3(0.15f, 0.15f, 0), b3 = ob + new Vector3(-0.15f, 0.15f, 0), bh = Vector3.forward * 0.3f;
+        Q(b0, b1, b1 + bh, b0 + bh, Vector3.down); Q(b1, b2, b2 + bh, b1 + bh, Vector3.right);
+        Q(b2, b3, b3 + bh, b2 + bh, Vector3.up); Q(b3, b0, b0 + bh, b3 + bh, Vector3.left);
+        Q(b0 + bh, b1 + bh, b2 + bh, b3 + bh, Vector3.forward);
+        Mesh obstacle = Take();
+        Mesh scene = Merge(slab, obstacle);
+        int[] owners = Enumerable.Range(0, scene.T.Length / 3).Select(k => k < slab.T.Length / 3 ? 0 : 1).ToArray();
+        Vector3 keepC = new Vector3(-0.6f, 0.6f, H);
+        foreach (TileShape shape in new[] { TileShape.Square, TileShape.Hex })
+        {
+            TileSettings Slab(bool carbon) => new TileSettings
+            {
+                Shape = shape, TileSize = 0.1f, Width = 3f, Height = 3f, MaxWrapDeg = 80, Gap = 0.004f, Thickness = 0.025f, Unrolled = false,
+                CarbonBorder = carbon, CarbonBorderWidth = shape == TileShape.Hex ? 0.12f : 0.16f,
+                KeepOut = new[] { keepC, new Vector3(0.15f, 0, 0), new Vector3(0, 0.15f, 0), new Vector3(0, 0, 0.2f) },
+                Obstacle = new[] { false, true }
+            };
+            Run on = Build(Index(scene, 0.1f, 50, owners), Slab(true), new Vector3(0, 0.3f, H), Vector3.forward, Vector3.up);
+            Run off = Build(Index(scene, 0.1f, 50, owners), Slab(false), new Vector3(0, 0.3f, H), Vector3.forward, Vector3.up);
+            bool Near2(Vector3 v, Vector3 c, float r) => Mathf.Abs(v.x - c.x) < r && Mathf.Abs(v.y - c.y) < r;
+            int atKeep = CarbonCount(on.R, v => Near2(v, keepC, 0.33f));
+            int atObstacle = CarbonCount(on.R, v => Near2(v, ob, 0.33f));
+            int atWell = CarbonCount(on.R, v => Near2(v, new Vector3(0.6f, -0.2f, 0), 0.33f));
+            int atRim = CarbonCount(on.R, v => Mathf.Max(Mathf.Abs(v.x), Mathf.Abs(v.y)) > 1.0f);
+            Check(on.R.OnSurface && atKeep == 0 && atObstacle == 0 && atWell == 0 && atRim > 50,
+                $"v1.12.1 carbon {shape}: none around keep-out ({atKeep}), obstacle/hinge ({atObstacle}) or recessed well ({atWell}); open-air rim {atRim} verts");
+            int tilesOn = on.T.Count(t => Near2(t.Center, ob, 0.45f)), tilesOff = off.T.Count(t => Near2(t.Center, ob, 0.45f));
+            Check(Math.Abs(tilesOn - tilesOff) <= 2, $"v1.12.1 carbon {shape}: no bare cut-out next to the obstacle ({tilesOn} tiles with RCC, {tilesOff} without)");
+            Check(ValidMesh(on), $"v1.12.1 carbon {shape}: slab mesh valid");
+        }
+
+        // 2) Full-edge wing wrap: flat wing (10 cm thick, bottom tiled, decal normal -z) with a round leading edge (12 facets of 15 deg)
+        // and a neighbor wing abutting its root. Carbon runs from the bottom over the apex onto the upper bevel (faces past 128 deg) but
+        // not onto the flat top deck; the root seam against the neighbor gets none, the open tip does.
+        const float y0w = -1f, y1w = 1f, rr = 0.05f, xle = 0.2f, xte = 1.5f;
+        var prof = new List<Vector2>(); // (x, z), counter-clockwise seen from +y
+        prof.Add(new Vector2(xte, 0)); prof.Add(new Vector2(xte, 2 * rr));
+        for (int k = 0; k <= 12; k++) { float a = Mathf.PI * 0.5f + Mathf.PI * k / 12; prof.Add(new Vector2(xle + rr * Mathf.Cos(a), rr + rr * Mathf.Sin(a))); }
+        Vector2 cen = new Vector2(0.8f, rr);
+        for (int k = 0; k < prof.Count; k++)
+        {
+            Vector2 p = prof[k], q = prof[(k + 1) % prof.Count];
+            Vector2 en = new Vector2(q.y - p.y, -(q.x - p.x));
+            if (Vector2.Dot(en, (p + q) * 0.5f - cen) < 0) en = -en;
+            Q(new Vector3(p.x, y0w, p.y), new Vector3(q.x, y0w, q.y), new Vector3(q.x, y1w, q.y), new Vector3(p.x, y1w, p.y), new Vector3(en.x, 0, en.y));
+        }
+        foreach (float yc in new[] { y0w, y1w }) // tip and root caps: fans from the centre
+            for (int k = 0; k < prof.Count; k++)
+            {
+                Vector2 p = prof[k], q = prof[(k + 1) % prof.Count];
+                Q(new Vector3(cen.x, yc, cen.y), new Vector3(p.x, yc, p.y), new Vector3(q.x, yc, q.y), new Vector3(q.x, yc, q.y), yc < 0 ? Vector3.down : Vector3.up);
+            }
+        Mesh wingM = Take();
+        Q(new Vector3(0.1f, y1w + 0.005f, -0.01f), new Vector3(1.6f, y1w + 0.005f, -0.01f), new Vector3(1.6f, y1w + 0.005f, 0.11f), new Vector3(0.1f, y1w + 0.005f, 0.11f), Vector3.down);
+        Q(new Vector3(0.1f, y1w + 1.5f, -0.01f), new Vector3(1.6f, y1w + 1.5f, -0.01f), new Vector3(1.6f, y1w + 1.5f, 0.11f), new Vector3(0.1f, y1w + 1.5f, 0.11f), Vector3.up);
+        Q(new Vector3(0.1f, y1w + 0.005f, -0.01f), new Vector3(1.6f, y1w + 0.005f, -0.01f), new Vector3(1.6f, y1w + 1.5f, -0.01f), new Vector3(0.1f, y1w + 1.5f, -0.01f), Vector3.back);
+        Q(new Vector3(0.1f, y1w + 0.005f, 0.11f), new Vector3(1.6f, y1w + 0.005f, 0.11f), new Vector3(1.6f, y1w + 1.5f, 0.11f), new Vector3(0.1f, y1w + 1.5f, 0.11f), Vector3.forward);
+        Mesh nbW = Take();
+        foreach (TileShape shape in new[] { TileShape.Square, TileShape.Hex })
+        {
+            var ws = new TileSettings
+            {
+                Shape = shape, TileSize = 0.1f, Width = 4f, Height = 4f, MaxWrapDeg = 100, Gap = 0.004f, Thickness = 0.025f, Unrolled = false,
+                CarbonBorder = true, CarbonBorderWidth = shape == TileShape.Hex ? 0.12f : 0.16f, NeighborPos = nbW.V, NeighborTri = nbW.T
+            };
+            Run wr = Build(Index(wingM, 0.1f), ws, new Vector3(0.8f, 0, 0), Vector3.back, Vector3.up);
+            // carbon on the upper bevel: vertices on the leading edge higher than the arc at 135 deg (z > rr + rr sin 45)
+            int upperBevel = CarbonCount(wr.R, v => v.x < xle && v.z > rr + rr * 0.70f); // leading edge strips span the whole length (no inner vertices)
+            int topDeck = CarbonCount(wr.R, v => v.x > xle + 0.12f && v.x < xte - 0.1f && v.z > 2 * rr - 0.01f && v.y > y0w + 0.01f); // tip cap and trailing edge are carbon themselves
+            int rootSeam = CarbonCount(wr.R, v => v.y > y1w - 0.12f && v.x > xle + 0.25f && v.x < xte - 0.25f);
+            int tip = CarbonCount(wr.R, v => v.y < y0w + 0.12f && v.x > xle + 0.25f && v.x < xte - 0.25f);
+            Check(wr.R.OnSurface && upperBevel > 10 && topDeck == 0 && rootSeam == 0 && tip > 10,
+                $"v1.12.1 full-edge wing RCC {shape}: over the apex onto the upper bevel ({upperBevel} verts), top deck bare ({topDeck}), root seam suppressed ({rootSeam}), open tip {tip}");
+        }
+
+        // 3) Recessed stack nodes (adapterEngines: nodes 0.63 m up inside the engine skirt): the cut moves to the hull's end, a node
+        // with only a short lip past it (docking collar, < 15 cm) keeps its plane; the sloped lower apron then gets tiled
+        var skirt = new[] { new Vector3(0, -1.1f, 0), new Vector3(1, 0.5f, 0) };
+        Vector4 node = new Vector4(0, -1, 0, -0.469f), lip = new Vector4(0, -1, 0, -1.0f);
+        Vector4 moved = TileBuilder.RecessedNodeCut(node, skirt), kept = TileBuilder.RecessedNodeCut(lip, skirt);
+        Check(Mathf.Abs(moved.w - (-1.1f)) < 1e-4f && kept == lip, $"v1.12.1 recessed node cut: moved to y = {moved.w:F3} (hull end), short lip kept at y = {kept.w:F3}");
+        Mesh adapter = Lathe(new[] { (-1.1f, 1.0f), (-0.4f, 1.6f), (0.5f, 1.6f) }, 48);
+        foreach (bool fix in new[] { false, true })
+        {
+            Vector4[] cutsA = { fix ? moved : node, new Vector4(0, 1, 0, -0.5005f) };
+            var asSet = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Width = 12f, Height = 12f, MaxWrapDeg = 120, Gap = 0.004f, Thickness = 0.025f, CutPlanes = cutsA };
+            Run ar = Build(Index(adapter, 0.1f), asSet, new Vector3(1.6f, 0, 0), Vector3.right, Vector3.up);
+            int apron = ar.T.Count(t => t.Center.y < -0.5f);
+            float minY = ar.T.Count > 0 ? ar.T.Min(t => t.Center.y) : 0;
+            if (fix) Check(apron > 150 && minY < -0.95f, $"v1.12.1 adapterEngines-like apron tiled: {apron} tiles below the old node plane, lowest at y = {minY:F2}");
+            else Check(apron == 0, $"v1.12.1 adapterEngines-like apron: the old node plane cut it off ({apron} tiles below y = -0.5)");
+        }
+
+        // 4) Carbon rebuild timings (warm): slab with keep-out/obstacle/well and the wing with its neighbor
+        double Ms(Func<Run> f) { f(); var sw = System.Diagnostics.Stopwatch.StartNew(); for (int i = 0; i < 3; i++) f(); return sw.Elapsed.TotalMilliseconds / 3; }
+        var slabSet = new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Width = 3f, Height = 3f, MaxWrapDeg = 80, Gap = 0.004f, Thickness = 0.025f, Unrolled = false, CarbonBorder = true, CarbonBorderWidth = 0.16f, Obstacle = new[] { false, true },
+            KeepOut = new[] { keepC, new Vector3(0.15f, 0, 0), new Vector3(0, 0.15f, 0), new Vector3(0, 0, 0.2f) } };
+        double slabOn = Ms(() => Build(Index(scene, 0.1f, 50, owners), slabSet, new Vector3(0, 0.3f, H), Vector3.forward, Vector3.up));
+        slabSet.CarbonBorder = false;
+        double slabOff = Ms(() => Build(Index(scene, 0.1f, 50, owners), slabSet, new Vector3(0, 0.3f, H), Vector3.forward, Vector3.up));
+        var wingSet = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Width = 4f, Height = 4f, MaxWrapDeg = 100, Gap = 0.004f, Thickness = 0.025f, Unrolled = false,
+            CarbonBorder = true, CarbonBorderWidth = 0.12f, NeighborPos = nbW.V, NeighborTri = nbW.T };
+        double wingOn = Ms(() => Build(Index(wingM, 0.1f), wingSet, new Vector3(0.8f, 0, 0), Vector3.back, Vector3.up));
+        wingSet.CarbonBorder = false;
+        double wingOff = Ms(() => Build(Index(wingM, 0.1f), wingSet, new Vector3(0.8f, 0, 0), Vector3.back, Vector3.up));
+        Check(slabOn < 1500 && wingOn < 1500, $"v1.12.1 carbon rebuild (warm, index + build): slab {slabOn:F1} ms (RCC off {slabOff:F1} ms), wing {wingOn:F1} ms (RCC off {wingOff:F1} ms)");
+    }
+
     // surface of revolution about y from a (y, r) profile; each profile segment its own faces, outward by the segment's normal
     static Mesh Lathe((float y, float r)[] profile, int seg)
     {
@@ -2018,6 +2686,474 @@ static class Program
         return new Mesh { V = va, T = Oriented(va, t.ToArray(), i => na[i]) };
     }
 
+    // ---------- 1.12.2: reentry weathering, part predictor, cockpit edge style ----------
+
+    // 1.12.3: convex prism colliders hug the real tile outline (no box corners past a swept edge), never bridge a cut-out,
+    // and every prism is a valid closed convex mesh within PhysX's 255 triangle limit.
+    static void V1123ColliderChecks()
+    {
+        bool ValidPrism(Vector3[] v, out string why)
+        {
+            why = "";
+            int ring = v.Length / 2;
+            int[] t = ColliderHull.Triangles(ring);
+            if (v.Length % 2 != 0 || ring < 3 || ring > ColliderHull.MaxRing) { why = $"ring {ring}"; return false; }
+            if (t.Length / 3 > 255) { why = $"{t.Length / 3} tris"; return false; }
+            float vol = 0;
+            for (int i = 0; i < t.Length; i += 3) vol += Vector3.Dot(v[t[i]], Vector3.Cross(v[t[i + 1]], v[t[i + 2]])) / 6f;
+            if (vol < 1e-7f) { why = $"volume {vol}"; return false; }
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                Vector3 n = Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]);
+                if (n.sqrMagnitude < 1e-14f) continue;
+                n.Normalize();
+                foreach (Vector3 q in v) if (Vector3.Dot(q - v[t[i]], n) > 1e-4f) { why = "not convex / inward face"; return false; }
+            }
+            return true;
+        }
+        foreach (TileShape shape in new[] { TileShape.Square, TileShape.Hex })
+        {
+            // a) swept delta wing: right triangle, diagonal edge x + y = 2
+            var tri = new Mesh { V = new[] { Vector3.zero, new Vector3(2, 0, 0), new Vector3(0, 2, 0) }, T = new[] { 0, 2, 1 } };
+            tri.T = Oriented(tri.V, tri.T, _ => Vector3.forward);
+            var ws = new TileSettings { Shape = shape, TileSize = 0.1f, Width = 5, Height = 5, MaxWrapDeg = 90, Thickness = 0.025f, Gap = 0.004f, Unrolled = false };
+            Run w = Build(Index(tri, 0.1f), ws, new Vector3(0.5f, 0.5f, 0), Vector3.forward, Vector3.up);
+            float worst = 0, worstBox = 0;
+            string bad = "";
+            foreach (TileBuilder.Box b in w.R.Colliders)
+            {
+                if (b.Hull == null) { bad = "box without hull"; break; }
+                if (!ValidPrism(b.Hull, out string why)) { bad = why; break; }
+                foreach (Vector3 q in b.Hull) worst = Math.Max(worst, Math.Max(Math.Max(-q.x, -q.y), (q.x + q.y - 2) / Mathf.Sqrt(2)));
+                Vector3 r = Vector3.Cross(b.Up, b.Forward);
+                for (int k = 0; k < 4; k++)
+                {
+                    Vector3 q = b.Center + 0.5f * (r * b.Size.x * ((k & 1) == 0 ? -1 : 1) + b.Up * b.Size.y * ((k & 2) == 0 ? -1 : 1));
+                    worstBox = Math.Max(worstBox, (q.x + q.y - 2) / Mathf.Sqrt(2));
+                }
+            }
+            Check(bad == "" && w.R.Colliders.Length > 0, $"v1.12.3 colliders {shape}: {w.R.Colliders.Length} valid convex prisms (<= {ColliderHull.MaxRing} corners, <= 255 tris) {bad}");
+            Check(worst <= 0.015f, $"v1.12.3 colliders {shape}: swept edge overhang {worst * 1000:F1} mm <= 15 mm (old box corners {worstBox * 1000:F0} mm)");
+
+            // b) plane with a 0.8 m square cut-out (bay opening): no prism spans the hole
+            Mesh holed = Merge(Merge(Quad(new Vector3(-1.5f, -1.5f, 0), new Vector3(3, 0, 0), new Vector3(0, 1.1f, 0), Vector3.forward),
+                                     Quad(new Vector3(-1.5f, 0.4f, 0), new Vector3(3, 0, 0), new Vector3(0, 1.1f, 0), Vector3.forward)),
+                               Merge(Quad(new Vector3(-1.5f, -0.4f, 0), new Vector3(1.1f, 0, 0), new Vector3(0, 0.8f, 0), Vector3.forward),
+                                     Quad(new Vector3(0.4f, -0.4f, 0), new Vector3(1.1f, 0, 0), new Vector3(0, 0.8f, 0), Vector3.forward)));
+            var hs = new TileSettings { Shape = shape, TileSize = 0.1f, Width = 3, Height = 3, MaxWrapDeg = 90, Thickness = 0.025f, Gap = 0.004f, Unrolled = false };
+            Run h = Build(Index(holed, 0.1f), hs, new Vector3(-1f, -1f, 0), Vector3.forward, Vector3.up);
+            int spanning = 0;
+            foreach (TileBuilder.Box b in h.R.Colliders)
+            {
+                if (b.Hull == null) continue;
+                var ring = b.Hull.Take(b.Hull.Length / 2).Select(q => new Vector2(q.x, q.y)).ToList();
+                foreach (Vector2 probe in new[] { new Vector2(0, 0), new Vector2(0.3f, 0.3f), new Vector2(-0.3f, 0.3f), new Vector2(0.3f, -0.3f), new Vector2(-0.3f, -0.3f) })
+                {
+                    bool inside = true;
+                    for (int i = 0; i < ring.Count && inside; i++)
+                    {
+                        Vector2 a = ring[i], c = ring[(i + 1) % ring.Count];
+                        float cr = (c.x - a.x) * (probe.y - a.y) - (c.y - a.y) * (probe.x - a.x);
+                        inside = ring.Count >= 3 && cr >= 0 == (Vector3.Dot(Vector3.Cross(b.Hull[1] - b.Hull[0], b.Hull[2] - b.Hull[0]), Vector3.forward) >= 0);
+                    }
+                    if (inside) spanning++;
+                }
+            }
+            Check(h.R.Colliders.Length > 0 && spanning == 0, $"v1.12.3 colliders {shape}: cut-out stays free ({h.R.Colliders.Length} prisms, {spanning} over the hole)");
+        }
+        // c) hollow cylinder (cargo bay): no prism corner inside the hull
+        const float r0 = 1.25f;
+        Run cr0 = Build(Index(Cylinder(r0, -2f, 2f, 64, 0, 0, 0), 0.16f),
+            new TileSettings { Shape = TileShape.Square, TileSize = 0.16f, Width = 8f, Height = 3.5f, MaxWrapDeg = 135, Thickness = 0.025f, Unrolled = false },
+            new Vector3(r0, 0, 0), Vector3.right, Vector3.up);
+        float minR = cr0.R.Colliders.Where(b => b.Hull != null).SelectMany(b => b.Hull).Select(q => new Vector2(q.x, q.z).magnitude).DefaultIfEmpty(0).Min();
+        Check(minR >= r0 - 0.05f, $"v1.12.3 colliders: hollow bay interior clear (innermost prism corner r={minR:F3} m >= {r0 - 0.05f:F3} m, 1.12.1 boxes allowed {r0 - 0.12f:F2} m)");
+
+        // d) RunSkin (glued swept tail fin / elevon / intake): also produces convex prism colliders hugging the swept diagonal edge
+        var skinTri = new Mesh { V = new[] { Vector3.zero, new Vector3(2, 0, 0), new Vector3(0, 2, 0) }, T = new[] { 0, 2, 1 } };
+        skinTri.T = Oriented(skinTri.V, skinTri.T, _ => Vector3.forward);
+        var skinSet = new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Width = 5, Height = 5, MaxWrapDeg = 90, Thickness = 0.025f, Gap = 0.004f, Unrolled = false, Skin = true };
+        Run sw = Build(Index(skinTri, 0.1f), skinSet, new Vector3(0.5f, 0.5f, 0), Vector3.forward, Vector3.up);
+        float skinWorst = 0;
+        string skinBad = "";
+        foreach (TileBuilder.Box b in sw.R.Colliders)
+        {
+            if (b.Hull == null) { skinBad = "skin box without hull"; break; }
+            if (!ValidPrism(b.Hull, out string why)) { skinBad = why; break; }
+            foreach (Vector3 q in b.Hull) skinWorst = Math.Max(skinWorst, Math.Max(Math.Max(-q.x, -q.y), (q.x + q.y - 2) / Mathf.Sqrt(2)));
+        }
+        Check(skinBad == "" && sw.R.Colliders.Length > 0 && skinWorst <= 0.015f,
+            $"v1.12.4 skin colliders: {sw.R.Colliders.Length} valid convex prisms, swept edge overhang {skinWorst * 1000:F1} mm <= 15 mm {skinBad}");
+
+        // e) Cockpit exact-mesh RCC unlock (cockpitShape == false: no cover planes/regions + CarbonBorder = true on conical nose hull)
+        Mesh pod = Cone(0.9f, 2.0f, 32, 12);
+        var podSet = new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Width = 6, Height = 6, MaxWrapDeg = 100, Thickness = 0.025f, Gap = 0.004f, Unrolled = false, CarbonBorder = true, CarbonBorderWidth = 0.16f };
+        Run pr = Build(Index(pod, 0.1f), podSet, new Vector3(0.45f, 1.0f, 0), Vector3.right, Vector3.up);
+        int podCarbon = pr.R.Parts.Sum(p => p.CarbonBinTriangles == null ? 0 : p.CarbonBinTriangles.Sum(t => t.Length / 3));
+        Check(pr.R.OnSurface && podCarbon > 20 && ValidMesh(pr),
+            $"v1.12.4 cockpit exact-mesh RCC: {podCarbon} carbon triangles built on conical pod hull without cover planes");
+    }
+
+    static void V1122Checks()
+    {
+        V1122WeatheringChecks();
+        V1122EdgeBuilderChecks();
+        CockpitCapCutChecks();
+        V1122EdgeStripChecks();
+        V1122CoverFileChecks();
+    }
+
+    static void V1122WeatheringChecks()
+    {
+        Vector3 flow = Vector3.forward; // air moves +z: faces looking -z are windward
+        Check(Near(ReentryWeathering.DirectionFactor(Vector3.back, flow, true), 1.12, 1e-4), "v1122 weathering: stagnation face (windward 1) gets 1.12");
+        Check(ReentryWeathering.DirectionFactor(Vector3.forward, flow, true) == 0f, "v1122 weathering: leeward face exactly 0");
+        Check(ReentryWeathering.DirectionFactor(Vector3.right, flow, true) == 0f, "v1122 weathering: edge-on face exactly 0");
+        Check(ReentryWeathering.DirectionFactor(new Vector3(1, 0, -0.05f).normalized, flow, true) == 0f, "v1122 weathering: windward <= 0.05 exactly 0");
+        Check(ReentryWeathering.DirectionFactor(Vector3.forward, flow, false) == 1f, "v1122 weathering: editor slider weathers every face");
+        // continuity across the cutoff (no step at seams)
+        float a0 = ReentryWeathering.DirectionFactor(new Vector3(1, 0, -0.051f).normalized, flow, true);
+        Check(a0 < 1e-4f, $"v1122 weathering: continuous at the leeward cutoff ({a0:E1})");
+        float oldOne = Mathf.Pow(Mathf.Clamp01(0.08f * 5.2f), 0.5f); // 1.12.1 curve at u = 0.08, dirFactor 1
+        float newOne = ReentryWeathering.ReentryAmount(0.08f, 0.08f, 1f);
+        Check(newOne >= 0.60f * oldOne && newOne <= 0.75f * oldOne, $"v1122 weathering: one Kerbin reentry {newOne:F3} vs 1.12.1 {oldOne:F3} ({(1 - newOne / oldOne) * 100:F0} % weaker, 25..40)");
+        float oldBelly = Mathf.Pow(Mathf.Clamp01(0.08f * (0.65f + 0.65f * Mathf.Sqrt(0.6f)) * 5.2f), 0.5f);
+        float newBelly = ReentryWeathering.ReentryAmount(0.08f, 0.08f, ReentryWeathering.DirectionFactor(new Vector3(0, 0.8f, -0.6f), flow, true));
+        Check(newBelly >= 0.60f * oldBelly && newBelly <= 0.75f * oldBelly, $"v1122 weathering: belly at 37 deg AoA {newBelly:F3} vs 1.12.1 {oldBelly:F3} ({(1 - newBelly / oldBelly) * 100:F0} % weaker)");
+        Check(ReentryWeathering.ReentryAmount(0.30f, 0.30f, 1f) >= 0.999f, "v1122 weathering: saturates after 3+ reentries (u 0.30)");
+        Check(ReentryWeathering.ReentryAmount(0.16f, 0.16f, 1f) > newOne + 0.15f, "v1122 weathering: keeps building up on the second reentry");
+        Check(ReentryWeathering.ReentryAmount(0.08f, 0.08f, 0f) == 0f, "v1122 weathering: leeward bin stays exactly 0");
+        Check(ReentryWeathering.ReentryAmount(0.08f, 0f, 1f) == 0f, "v1122 weathering: a decal that never heated (own use 0) stays exactly 0");
+        Check(Mathf.Abs(ReentryWeathering.ReentryAmount(0.08f, 0.04f, 1f) - newOne) < 0.02f, "v1122 weathering: a heated neighbour at half the vessel use matches across the seam");
+        Check(ReentryWeathering.ReentryAmount(0.003f, 0.003f, 1.12f) == 0f, "v1122 weathering: clean during the first seconds of reentry");
+        // 1.13: a big light shield uses 0.4 % of its ablator in a reentry that made it glow at 1100 K for 90 s: about half worn, more
+        // with every reentry, never quite black, nothing without heat, lee side clean
+        float heat = 0;
+        for (int i = 0; i < 4500; i++) heat += ReentryWeathering.HeatStep(1100f, 0.02f);
+        float once = ReentryWeathering.ReentryAmount(0.004f, 0.004f, 1f, heat), thrice = ReentryWeathering.ReentryAmount(0.012f, 0.012f, 1f, 3 * heat);
+        Check(once > 0.4f && once < 0.65f && thrice > once + 0.1f && thrice < 0.8f, $"v113 weathering: one glowing reentry {once:F2}, three {thrice:F2}");
+        Check(ReentryWeathering.HeatStep(560f, 1000f) == 0f && ReentryWeathering.ReentryAmount(0f, 0f, 1f, 0f) == 0f, "v113 weathering: cold tiles stay new");
+        Check(ReentryWeathering.ReentryAmount(0.004f, 0.004f, 0f, heat) == 0f, "v113 weathering: lee side stays clean");
+        Check(ReentryWeathering.ReentryAmount(0.30f, 0.30f, 1f, heat) >= 0.999f, "v113 weathering: a lot of used ablator still wins");
+    }
+
+    // 1.13: what "Auto" decides, on shapes instead of part names: smooth cylinder or exact mesh, RCC border or not
+    // 1.13: tiles are cut round a flat accessory (lamp, battery) on a flat and a round hull, the dark bed runs on under it; a mast and
+    // a mast on a small foot plate only run through their tile.
+    // 1.13: a tank whose next part is 5 cm slimmer: the tiles' wall goes on down over the bare end face, to just below the next hull; beside a
+    // part as wide, a far slimmer one (the end face is seen anyway) or none nothing is added
+    // an elevon behind a trailing edge with two skins (wingShuttleDelta): no RCC in the hinge, the leading edge keeps its band
+    static void V113HingeCheck()
+    {
+        Mesh Slab(float y0, float y1) => Merge(Merge(Quad(new Vector3(-1, y0, 0.1f), new Vector3(2, 0, 0), new Vector3(0, y1 - y0, 0), Vector3.forward), Quad(new Vector3(-1, y0, -0.1f), new Vector3(2, 0, 0), new Vector3(0, y1 - y0, 0), Vector3.back)),
+            Merge(Quad(new Vector3(-1, y0, -0.1f), new Vector3(2, 0, 0), new Vector3(0, 0, 0.2f), Vector3.down), Quad(new Vector3(-1, y1, -0.1f), new Vector3(2, 0, 0), new Vector3(0, 0, 0.2f), Vector3.up)));
+        Mesh wing = Merge(Slab(-1, 1), Quad(new Vector3(-1, -0.96f, -0.1f), new Vector3(2, 0, 0), new Vector3(0, 0, 0.2f), Vector3.down)), both = Merge(wing, Slab(-1.5f, -1.03f));
+        var set = new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Width = 8, Height = 8, MaxWrapDeg = 100, Gap = 0.004f, Thickness = 0.025f, TankAxis = Vector3.up, WingEdge = true, CarbonBorder = true, CarbonBorderWidth = 0.16f, Obstacle = new[] { false, true } };
+        TileResult r = Build(Index(both, 0.1f, 50, Enumerable.Range(0, both.T.Length / 3).Select(i => i < wing.T.Length / 3 ? 0 : 1).ToArray()), set, new Vector3(0, 0, 0.1f), Vector3.forward, Vector3.up).R;
+        int Band(float s) => r.Parts.Where(p => p.CarbonBinTriangles != null).Sum(p => p.CarbonBinTriangles.Sum(b => b.Count(i => p.Vertices[i].y * s > 0.8f && Mathf.Abs(p.Vertices[i].x) < 0.7f)));
+        Check(Band(-1) == 0 && Band(1) > 50, $"v1.13 elevon behind a double trailing edge: {Band(-1)} RCC vertices in the hinge (0), {Band(1)} at the leading edge (> 50)");
+    }
+
+    static void V113ApronCheck()
+    {
+        Mesh tank = Merge(Cylinder(1.25f, -2, 0, 96, 0, 0, 0), Merge(Disc(1.25f, 0, 96, Vector3.up), Disc(1.25f, -2, 96, Vector3.down)));
+        (int count, float deep) Under(float next, float off = 0)
+        {
+            var set = new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Width = 8, Height = 8, MaxWrapDeg = 90, Gap = 0.004f, Thickness = 0.025f, TankAxis = Vector3.up, TankCenter = new Vector3(0, -1, 0),
+                SeparateOwner = new[] { true }, CutPlanes = new[] { new Vector4(0, 1, 0, 0), new Vector4(0, -1, 0, -2) } };
+            if (next > 0)
+            {
+                Mesh m = Cylinder(next, off, 2, 64, 0, 0, 0);
+                set.StackHull = TileBuilder.AtJoint(m.T.Select(i => m.V[i]).ToList(), set.CutPlanes[0]).ToArray();
+            }
+            Run r = Build(Index(tank, 0.1f), set, new Vector3(1.25f, -1, 0), Vector3.right, Vector3.up);
+            var low = r.Vertices.Where(v => v.y > 0 && v.x > 0.3f).Select(v => 1.25f - new Vector2(v.x, v.z).magnitude).Where(d => d > 0.004f).ToList();
+            return (low.Count, low.Count > 0 ? low.Max() : 0);
+        }
+        var slim = Under(1.20f);
+        Check(slim.count > 20 && slim.deep > 0.052f && slim.deep < 0.065f, $"v113 apron: the end face beside a hull 5 cm slimmer is covered ({slim.count} points, down to {slim.deep * 100:F1} cm)");
+        var gap = Under(1.25f, 0.03f);
+        Check(gap.count > 20 && gap.deep > 0.15f && gap.deep < 0.17f, $"v113 apron: and where the next hull begins 3 cm off, a wedge at a tilted part ({gap.count} points, down to {gap.deep * 100:F1} cm)");
+        Check(Under(1.25f).count == 0 && Under(0.625f).count == 0 && Under(0).count == 0, "v113 apron: none beside a hull as wide, a far slimmer one or none");
+    }
+
+    static void V113FeetChecks()
+    {
+        Vector3[] Box(Vector3 c, Vector3 a, Vector3 b, Vector3 up)
+        {
+            var soup = new List<Vector3>();
+            void Face(Vector3 n, Vector3 u, Vector3 v)
+            {
+                Vector3 p = c + n - u - v, q = c + n + u - v, r = c + n + u + v, s = c + n - u + v;
+                soup.AddRange(Vector3.Dot(Vector3.Cross(q - p, r - p), n) > 0 ? new[] { p, q, r, p, r, s } : new[] { p, r, q, p, s, r });
+            }
+            foreach (float k in new[] { -1f, 1f }) { Face(k * a, b, up); Face(k * b, up, a); Face(k * up, a, b); }
+            return soup.ToArray();
+        }
+        const float R = 0.625f;
+        foreach (bool round in new[] { false, true })
+            foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+            {
+                Vector3 n = round ? Vector3.right : Vector3.forward, o = round ? n * R : Vector3.zero, y = Vector3.up, x = Vector3.Cross(y, n);
+                Vector3 a = y * Mathf.Cos(0.35f) + x * Mathf.Sin(0.35f), b = Vector3.Cross(n, a); // along the tank: its ends must not stand above the tiles
+                Vector3 lamp = o + y * 0.02f, mast = o + y * 0.45f, small = o - y * 0.45f;
+                Vector3[] MastAt(Vector3 at) => Box(at + n * 0.2f, x * 0.008f, y * 0.008f, n * 0.21f);
+                var set = new TileSettings
+                {
+                    Shape = shape, TileSize = 0.1f, Thickness = 0.025f, Width = 1.6f, Height = 1.6f, FillHull = true,
+                    Addons = new[] { Box(lamp + n * 0.003f, a * 0.15f, b * 0.03f, n * 0.009f), MastAt(mast), MastAt(small).Concat(Box(small, x * 0.02f, y * 0.02f, n * 0.004f)).ToArray() }
+                };
+                SurfaceIndex hull = Index(round ? Cylinder(R, -1.5f, 1.5f, 48, 0, 0, 30) : BigPlane, 0.1f);
+                Run r = Build(hull, set, o, n, y);
+                bool In(Vector3 p, float m) => Mathf.Abs(Vector3.Dot(p - lamp, a)) < 0.15f + m && Mathf.Abs(Vector3.Dot(p - lamp, b)) < 0.03f + m && Vector3.Dot(p - lamp, n) > -0.05f;
+                PartTiles only = r.R.Parts.Single();
+                var tops = new SurfaceIndex(only.Vertices, only.BinTriangles.SelectMany(t => t).ToArray(), o, 3f, 0.05f, 0.02f);
+                var bed = new SurfaceIndex(only.Vertices, only.JointTriangles, o, 3f, 0.05f, 0.02f);
+                bool Meets(SurfaceIndex m, Vector3 p, out SurfaceHit h) => m.Raycast(p + n * 0.2f, -n, 0.3f, -1.01f, out h, false);
+                int ring = 0, closed = 0, under = 0, dark = 0, inside = 0;
+                for (float s = -0.2f; s <= 0.2f; s += 0.005f)
+                    for (float t = -0.1f; t <= 0.1f; t += 0.005f)
+                    {
+                        Vector3 p = lamp + a * s + b * t;
+                        if (round) p = new Vector3(Mathf.Sqrt(R * R - p.z * p.z), p.y, p.z);
+                        if (In(p, 0f)) { under++; if (Meets(tops, p, out _)) inside++; if (Meets(bed, p, out SurfaceHit h) && Vector3.Dot(h.P - p, n) < 0.006f) dark++; }
+                        else if (!In(p, 0.012f)) { ring++; if (Meets(tops, p, out _) || Meets(bed, p, out _)) closed++; }
+                    }
+                string name = $"1.13 accessory, {(round ? "tank" : "plate")} {shape}";
+                Check(r.R.Feet.Count == 1, $"{name}: only the lamp is cut out ({r.R.Feet.Count}), masts run through their tile");
+                Check(inside == 0 && closed == ring && ValidMesh(r), $"{name}: no tile over the lamp ({inside}), {closed} of {ring} points round it covered (all)");
+                Check(dark == under, $"{name}: dark bed on the hull under the lamp at {dark} of {under} points (all)");
+            }
+    }
+
+    static void V113AutoChecks()
+    {
+        HullShape Of(Mesh m, bool moving = false, int[] owner = null) => PartPredictor.Shape(m.V, m.T, owner, Vector3.up, Vector3.zero, moving);
+        Mesh Map(Mesh m, Func<Vector3, Vector3> f) => new Mesh { V = m.V.Select(f).ToArray(), T = m.T };
+        // auto: a cylinder; why: else the reason; byHand: the cylinder can be chosen by hand (round, only not the better form)
+        void Hull(string name, HullShape h, string why, bool byHand) => Check(h.Barrel == (why == "") && h.Why == why && h.Round == byHand && (!h.Round || h.Skin != null),
+            $"auto hull, {name}: {(h.Barrel ? "smooth cylinder" : "exact mesh, " + h.Why)}{(h.Round ? "" : ", no cylinder by hand")} (around {h.Around:P0}, lobes {h.Lobes:F4}, recessed {h.Recessed:P0}, bulge {h.Bulge:F0} deg, straight {h.Straight:P0})");
+
+        Mesh tank = Cylinder(1.25f, 0, 2, 32, 0, 0, 1);
+        Hull("round tank", Of(tank), "", true);
+        Hull("ribbed barrel (24 ribs of 3 cm)", Of(Cylinder(1.25f, 0, 3, 192, 24, 0.03f, 4)), "", true);
+        Hull("barrel with a ring and pipes", Of(RibbedPipedTank(out _)), "", true);
+        foreach (float k in new[] { 0.25f, 0.5f, 2f, 3f }) // Procedural Parts, TweakScale: 24-gons, vertices at the ends only
+            Hull($"procedural tank {2.5f * k} m", Of(Cylinder(1.25f * k, 0, 1.6f * k, 24, 0, 0, 1)), "", true);
+        HullShape own = Of(Map(tank, v => v + new Vector3(0.4f, 0, 0.3f)));
+        Hull("barrel beside its part origin", own, "", true);
+        Check((own.Center - new Vector3(0.4f, 0, 0.3f)).magnitude < 0.01f, $"auto hull: axis found beside the part origin {own.Center}");
+        // decal space is turned any way: the same answer along a slanted axis
+        Vector3 ax = new Vector3(0.3f, 0.8f, -0.5f).normalized, e1 = Vector3.Cross(ax, Vector3.right).normalized, e2 = Vector3.Cross(ax, e1);
+        Mesh turned = Map(RibbedPipedTank(out _), v => v.x * e1 + v.y * ax + v.z * e2 + Vector3.one);
+        Hull("the same barrel turned", PartPredictor.Shape(turned.V, turned.T, null, ax, Vector3.one), "", true);
+
+        Hull("adapter 2.5 m to 1.25 m", Of(Frustum(1.25f, 0.625f, 0, 2, 32, 4)), "tapered", true);
+        Hull("nose cone", Of(Cone(1.25f, 2.5f, 32, 12)), "tapered", true);
+        Hull("domed tank", Of(Lathe(new[] { (0f, 0.6f), (0.25f, 1.0f), (0.5f, 1.2f), (0.7f, 1.25f), (2.3f, 1.25f), (2.5f, 1.2f), (2.75f, 1.0f), (3f, 0.6f) }, 48)), "tapered", true);
+        Hull("waisted barrel", Of(Lathe(new[] { (0f, 1.25f), (0.6f, 1.25f), (0.6f, 1.05f), (0.95f, 1.05f), (0.95f, 1.25f), (1.1f, 1.25f), (1.1f, 1.05f), (1.45f, 1.05f), (1.45f, 1.25f), (2f, 1.25f) }, 48)), "recessed", true);
+        Hull("barrel with doors", Of(tank, true), "moving", true);
+        // a 57 deg wide fairing stands 12 cm out
+        Hull("barrel with a wide fairing", Of(Prism(a => new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (Mathf.Abs(a - Mathf.PI) < 0.5f ? 1.37f : 1.25f), 144)), "bulge", true);
+        Hull("oval 3 m x 1.8 m (Mk2)", Of(Prism(a => new Vector2(1.5f * Mathf.Cos(a), 0.9f * Mathf.Sin(a)), 48)), "outline", false);
+        Hull("slightly oval, 6 %", Of(Prism(a => new Vector2(1.29f * Mathf.Cos(a), 1.21f * Mathf.Sin(a)), 48)), "outline", false);
+        Hull("flat belly (Mk3)", Of(Prism(a => new Vector2(1.9f * Mathf.Cos(a), Mathf.Max(-1.3f, 1.9f * Mathf.Sin(a))), 96)), "outline", false);
+        Hull("octagon", Of(Prism(a => new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 1.25f, 8)), "open", false); // too few corners for a skin
+        Hull("box", Of(Prism(a => new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 1.25f, 4)), "open", false);
+        Mesh half = Cylinder(1.25f, 0, 2, 32, 0, 0, 4);
+        half.T = Enumerable.Range(0, half.T.Length / 3).Where(t => half.V[half.T[3 * t]].z + half.V[half.T[3 * t + 1]].z + half.V[half.T[3 * t + 2]].z > 0).SelectMany(t => half.T.Skip(3 * t).Take(3)).ToArray();
+        Hull("half hull", Of(half), "open", false);
+        Hull("ring of 8 cm", Of(Cylinder(1.25f, 0, 0.08f, 32, 0, 0, 1)), "small", false);
+        // the wall ends at 2 m, pumps stand above it: the skin ends with the wall (it used to go on as a collar around them)
+        Mesh engine = tank;
+        for (int k = 0; k < 4; k++) engine = Merge(engine, Map(Cylinder(0.2f, 2.05f, 2.6f, 12, 0, 0, 1), v => v + new Vector3(k < 2 ? 0.6f : -0.6f, 0, k % 2 == 0 ? 0.6f : -0.6f)));
+        HullShape shroud = Of(engine);
+        float top = shroud.Skin != null ? shroud.Skin.SliceY[shroud.Skin.SliceY.Length - 1] : 0;
+        Hull("engine shroud with pumps above", shroud, "", true);
+        Check(Mathf.Abs(top - 2f) <= 0.01f, $"auto hull: the cylinder ends with the wall at {top:F3} m (2.000)");
+        Check(!typeof(PartTraits).GetFields().Any(f => f.FieldType == typeof(string)), "auto: no part name goes into the decision (a barrel called noseCone_adapter is a barrel)");
+
+        // RCC border: fixed wings, fins and strakes
+        void Rcc(string name, PartTraits t, Mesh m, bool on) => Check(PartPredictor.PredictCarbonBorder(t, m.V, m.T, null) == on, $"auto RCC, {name}: {(on ? "on" : "off")}");
+        var lift = new PartTraits { IsLifting = true, IsAeroCategory = true };
+        PartTraits With(Func<PartTraits, PartTraits> f) => f(lift);
+        Mesh wing = Wing(0.12f, -1.2f, 1.5f, 8), body = Prism(a => new Vector2(1.5f * Mathf.Cos(a), 0.7f * Mathf.Sin(a)), 48);
+        Rcc("wing, fin, strake (stock, FAR or B9 module)", lift, wing, true);
+        Rcc("procedural wing outside the Aero category", new PartTraits { IsLifting = true }, wing, true);
+        Rcc("fin with a stack node", With(t => { t.StackNodes = 1; return t; }), wing, true);
+        Rcc("elevon, tail fin with a rudder", With(t => { t.IsControlSurface = true; return t; }), wing, false);
+        Rcc("lifting body", lift, body, false);
+        Rcc("lifting heat shield (two stack nodes, not Aero)", new PartTraits { IsLifting = true, StackNodes = 2 }, Lathe(new[] { (0f, 0.3f), (0.12f, 0.8f), (0.3f, 1.2f), (0.4f, 1.25f), (0.45f, 1.2f) }, 48), false);
+        Rcc("tank", new PartTraits { StackNodes = 2 }, tank, false);
+        Rcc("cargo bay", With(t => { t.IsCargoBay = true; return t; }), wing, false);
+        Rcc("cockpit", With(t => { t.IsCommand = true; return t; }), wing, false);
+        Rcc("cabin", With(t => { t.Crew = 2; return t; }), wing, false);
+        Rcc("intake", With(t => { t.IsIntake = true; return t; }), wing, false);
+        Rcc("docking port", With(t => { t.IsDocking = true; return t; }), wing, false);
+
+        // saved choices: any case, garbage and missing values, older crafts; loading what was saved gives the same again
+        Check(PartPredictor.Option(" cylinder", PartPredictor.HullForms) == "Cylinder" && PartPredictor.Option("True", PartPredictor.HullForms) == null && PartPredictor.Option(null, PartPredictor.HullForms) == null, "auto: saved hull form read in any case, garbage dropped");
+        foreach (string saved in new[] { null, "", "True", "Auto", "on", "Off" })
+            foreach (bool stored in new[] { false, true })
+                foreach (bool on in new[] { false, true })
+                    foreach (bool auto in new[] { false, true })
+                    {
+                        string mode = PartPredictor.RccMode(saved, stored, on, auto), want = saved == "Auto" ? "Auto" : saved == "on" ? "On" : saved == "Off" ? "Off" : stored && on != auto ? on ? "On" : "Off" : "Auto";
+                        bool now = mode == "Auto" ? auto : mode == "On";
+                        if (mode != want || PartPredictor.RccMode(mode, true, now, auto) != mode) Check(false, $"auto RCC from an older craft: '{saved}' stored {stored} {on}, auto {auto}: {mode}, expected {want}");
+                    }
+        Check(true, "auto RCC from older crafts: the player's choice stays, everything else is Auto, stable after saving");
+    }
+
+    static void V1122EdgeBuilderChecks()
+    {
+        Check(Near(CockpitEdgeBuilder.SnapRepeat(2.2f), 2.2 / 3, 1e-5) && Near(CockpitEdgeBuilder.SnapRepeat(0.3f), 0.3, 1e-6) && Near(CockpitEdgeBuilder.SnapRepeat(4.0f), 0.8, 1e-5),
+            "v1122 edge builder: RCC panel repeat snapped to whole panels per chain");
+        Check(Near(CockpitEdgeBuilder.SnapRepeat(0.01f), 0.8, 1e-6) && Near(CockpitEdgeBuilder.SnapRepeat(0.05f), 0.8, 1e-6),
+            "v1124 edge builder: a 1..5 cm stub chain keeps the plain RCC panel (no whole panel squeezed into it)");
+        var region = new CoverRegion { O = Vector3.zero, A = Vector3.right, B = Vector3.up, Loops = new[] { new[] { new Vector2(-3, 0), new Vector2(3, 0), new Vector2(3, 3), new Vector2(-3, 3) } } };
+        var cut = new[] { new Vector4(1, 0, 0, -1.5f) };
+        Check(CockpitEdgeBuilder.IsRccEdge(new Vector3(0.2f, 0, 0), cut, null, new[] { region }), "v1122 edge builder: a point on the region loop is an RCC edge");
+        Check(!CockpitEdgeBuilder.IsRccEdge(new Vector3(1.5f, 0.6f, 0), cut, null, new[] { region }), "v1122 edge builder: a point on the stack cut is no RCC edge");
+        Check(!CockpitEdgeBuilder.IsRccEdge(new Vector3(0, 1.5f, 0), cut, null, new[] { region }), "v1122 edge builder: the region centre is no RCC edge");
+        Check(CockpitEdgeBuilder.IsRccEdge(new Vector3(0.3f, 0.5f, 0), null, new[] { new Vector4(0, 1, 0, -0.5f) }, null), "v1122 edge builder: a non-cut PLANE line is an RCC edge");
+        // cap UVs: isometric about the axis (U = arc length), V = axial metres, continuous across neighbours and the dorsal seam
+        var f = CockpitEdgeBuilder.MakeCapFrame(Vector3.up, Vector3.zero, Vector3.forward, 0.5f);
+        Vector3 P(float th, float y) => new Vector3(Mathf.Sin(th), y, Mathf.Cos(th)); // th 0 = belly (+z = decal normal)
+        Vector3 side = Vector3.right;
+        Vector2 u0 = CockpitEdgeBuilder.CapUv(f, P(1.0f, 0.2f), side, 1.05f), u1 = CockpitEdgeBuilder.CapUv(f, P(1.1f, 0.2f), side, 1.05f);
+        Check(Mathf.Abs(Mathf.Abs(u1.x - u0.x) - 0.1f / 0.5f) < 1e-3f && Mathf.Abs(u1.y - u0.y) < 1e-5f, "v1122 edge builder: cap U is arc length / repeat (no squeeze)");
+        Vector2 va = CockpitEdgeBuilder.CapUv(f, P(1.0f, 0.2f), side, CockpitEdgeBuilder.Theta(f, P(0.95f, 0.2f))), vb = CockpitEdgeBuilder.CapUv(f, P(1.0f, 0.2f), side, CockpitEdgeBuilder.Theta(f, P(1.07f, 0.3f)));
+        Check((va - vb).magnitude < 1e-4f, "v1122 edge builder: a vertex shared by two cap triangles gets one UV (seamless)");
+        float thSeam = CockpitEdgeBuilder.Theta(f, P(Mathf.PI, 0));
+        Vector2 sa = CockpitEdgeBuilder.CapUv(f, P(Mathf.PI - 0.05f, 0), Vector3.back, thSeam), sb = CockpitEdgeBuilder.CapUv(f, P(-Mathf.PI + 0.05f, 0), Vector3.back, thSeam);
+        Check(Mathf.Abs(Mathf.Abs(sa.x - sb.x) - 0.1f / 0.5f) < 2e-3f, "v1122 edge builder: a triangle across the dorsal +-pi seam unwraps with its true 2 pi (no wrap squeeze)");
+    }
+
+    static void CockpitCapCutChecks()
+    {
+        // Both hull triangles straddle the seam. Whole-triangle classification would miss the cap entirely.
+        Mesh plate = Quad(new Vector3(-1, -1, 0), Vector3.right * 2, Vector3.up * 2, Vector3.forward);
+        const float seam = 0.37f;
+        var settings = new TileSettings {
+            TileSize = 0.1f, Width = 4, Height = 4, FillHull = true, Gap = 0, CeramicSideDeg = 50,
+            ClipPlanes = new[] { new Vector4(0, -1, 0, -1) }, CeramicPlanes = new[] { new Vector4(0, 1, 0, -seam) }
+        };
+        Run b = Build(Index(plate, 0.1f), settings, Vector3.zero, Vector3.forward, Vector3.up);
+        var carbon = b.R.Parts.SelectMany(p => p.CarbonBinTriangles.SelectMany(bin => bin).Select(i => p.Vertices[i])).ToList();
+        Check(carbon.Count > 0 && Near(carbon.Min(p => p.y), seam, 1e-4) && Near(carbon.Max(p => p.y), 1, 1e-4),
+            "cockpit cap starts on the specified plane inside coarse hull triangles");
+        Check(Near(b.R.Parts.Sum(p => p.CarbonBinAreas.Sum()), (1 - seam) * 2, 1e-4) &&
+            b.T.Count > 0 && b.T.SelectMany(t => t.Hull).Max(p => p.y) < seam + 0.001f,
+            "cap counts only its area and tiles stop at its seam");
+        int walls = 0, collapsed = 0;
+        foreach (PartTiles p in b.R.Parts)
+            foreach (int[] bin in p.CarbonBinTriangles)
+                for (int i = 0; i < bin.Length; i += 3)
+                {
+                    int a = bin[i], c = bin[i + 1], d = bin[i + 2];
+                    if (Mathf.Abs(p.Normals[a].z) > 0.01f) continue;
+                    walls++;
+                    Vector2 u = p.Uvs[c] - p.Uvs[a], v = p.Uvs[d] - p.Uvs[a];
+                    if (Mathf.Abs(u.x * v.y - u.y * v.x) < 1e-9f) collapsed++;
+                }
+        Check(walls > 0 && collapsed == 0, "cap return walls have non-degenerate texture coordinates");
+    }
+
+    // integration: an edge-mode cover (REGION + stack cut) gets an RCC strip only along the mask line
+    static void V1122EdgeStripChecks()
+    {
+        Mesh plate = Quad(new Vector3(-2, -2, 0), new Vector3(4, 0, 0), new Vector3(0, 4, 0), Vector3.forward);
+        var region = new CoverRegion { O = Vector3.zero, A = Vector3.right, B = Vector3.up, Loops = new[] { new[] { new Vector2(-3, 0), new Vector2(3, 0), new Vector2(3, 3), new Vector2(-3, 3) } } };
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+            foreach (bool rcc in new[] { true, false })
+            {
+                var set = new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 6, Height = 6, MaxWrapDeg = 180, FillHull = true,
+                    Regions = new[] { region }, CutPlanes = new[] { new Vector4(1, 0, 0, -1.5f) }, EdgeRccWidth = rcc ? 0.14f : 0f };
+                Run b = Build(Index(plate, 0.1f), set, new Vector3(0, 0.8f, 0), Vector3.forward, Vector3.up);
+                var carbon = b.R.Parts.SelectMany(p => (p.CarbonBinTriangles ?? new int[0][]).SelectMany(t => t).Select(i => p.Vertices[i])).ToList();
+                string nm = $"v1122 edge strip {shape} {(rcc ? "Shuttle RCC" : "Classic")}";
+                if (!rcc)
+                {
+                    Check(carbon.Count == 0 && b.T.Count > 100, $"{nm}: no RCC at all, plain tiling ({b.T.Count} tiles)");
+                    continue;
+                }
+                float yMin = carbon.Min(p => p.y), yMax = carbon.Max(p => p.y), xMin = carbon.Min(p => p.x), xMax = carbon.Max(p => p.x);
+                Check(carbon.Count > 0 && yMin >= -0.001f && yMax <= 0.141f, $"{nm}: strip only on the kept side of the mask line, 0..{yMax * 100:F1} cm wide");
+                Check(xMax <= 1.5005f && xMin <= -1.95f && xMax >= 1.45f, $"{nm}: strip runs the whole mask line up to the stack cut (x {xMin:F2}..{xMax:F2})");
+                Check(!carbon.Any(p => p.x > 1.2f && p.y > 0.16f), $"{nm}: no RCC along the stack cut");
+                Check(!carbon.Any(p => p.y > 0.16f), $"{nm}: no RCC along the hull's own mesh borders");
+                float tileMin = b.T.Where(t => t.Hull != null).SelectMany(t => t.Hull).Min(p => p.y);
+                Check(tileMin >= 0.14f - 0.006f, $"{nm}: tiles start at the strip's inner edge ({tileMin * 100:F1} cm)");
+                float top = carbon.Max(p => p.z), rim = carbon.Where(p => p.y < 0.003f).Max(p => p.z);
+                Check(top > rim + 0.015f, $"{nm}: rounded lip, low at the white rim ({rim * 1000:F1} mm) and tile-high at the seam ({top * 1000:F1} mm)");
+                Check(b.R.Parts.Any(p => p.CarbonBinTriangles.SelectMany(bin => bin).Any(i =>
+                    p.Vertices[i].y < 0.003f && p.Normals[i].y < -0.7f && p.Normals[i].z > 0.01f)),
+                    $"{nm}: rim normals turn outward along the bevel");
+                Check(ValidMesh(b), $"{nm}: mesh valid");
+            }
+    }
+
+    static void V1122CoverFileChecks()
+    {
+        string dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "GameData", "AblatorDecals", "Covers"))) dir = System.IO.Path.GetDirectoryName(dir);
+        Check(dir != null, "v1122 cover files: folder found");
+        TileResult Load(string name) => CoverMesh.Read(System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir, "GameData", "AblatorDecals", "Covers", name + ".bin")));
+        int CarbonTris(TileResult r) => r.Parts.Sum(p => p.CarbonBinTriangles == null ? 0 : p.CarbonBinTriangles.Sum(t => t.Length / 3));
+        foreach (string shape in new[] { "Hex", "Square" })
+        {
+            TileResult rcc = Load("mk3Cockpit_Shuttle_" + shape), classic = Load("mk3Cockpit_Shuttle_" + shape + "_Classic");
+            Check(CarbonTris(rcc) > 500 && CarbonTris(classic) == 0 && classic.TileCount > rcc.TileCount, $"v1122 cover file mk3Cockpit_Shuttle_{shape}: Shuttle RCC strip ({CarbonTris(rcc)} tris), Classic without RCC ({classic.TileCount} tiles)");
+            // part space: no strip on the nose cap (y > 3.1); at the aft stack cut (y -1.251) only the side-line strips end (z 0.96..1.1
+            // on both flanks), none runs along the cut round the belly (z up to 1.87)
+            var cv = rcc.Parts.SelectMany(p => p.CarbonBinTriangles.SelectMany(t => t).Select(i => p.Vertices[i])).ToList();
+            var aft = cv.Where(p => p.y < -1.15f).ToList();
+            Check(!cv.Any(p => p.y > 3.1f) && aft.Count > 0 && aft.All(p => p.z > 0.9f && p.z < 1.2f && Mathf.Abs(p.x) > 1.3f),
+                $"v1122 cover file mk3Cockpit_Shuttle_{shape}: no RCC on the nose cap (y max {cv.Max(p => p.y):F2}) or along the aft stack cut (aft z {aft.Min(p => p.z):F2}..{aft.Max(p => p.z):F2})");
+            // Mk1/Mk2 caps: UVs unstretched (|dUV| x repeat ~ |dp| on every edge of the top faces; the old wrap squeeze gave ~2x+)
+            float meters = shape == "Hex" ? 0.55f : 0.85f;
+            foreach (string part in new[] { "Mark1Cockpit", "mk2Cockpit_Standard" })
+            {
+                TileResult r = Load(part + "_" + shape);
+                var ks = new List<float>();
+                foreach (PartTiles p in r.Parts)
+                    foreach (int[] bin in p.CarbonBinTriangles ?? new int[0][])
+                        for (int i = 0; i + 2 < bin.Length; i += 3)
+                            for (int e = 0; e < 3; e++)
+                            {
+                                int ia = bin[i + e], ib = bin[i + (e + 1) % 3];
+                                float dp = (p.Vertices[ia] - p.Vertices[ib]).magnitude;
+                                if (dp < 0.02f) continue;
+                                ks.Add((p.Uvs[ia] - p.Uvs[ib]).magnitude * meters / dp);
+                            }
+                ks.Sort();
+                // ponytail: U = angle x radius is exact on round sections; the Mk2 chine (far from round) stretches U up to ~2x
+                // in its last cm at the aft cut. Arc-length unrolling of the section would fix that if it ever shows.
+                float p50 = ks.Count > 0 ? ks[ks.Count / 2] : 0, p99 = ks.Count > 0 ? ks[ks.Count * 99 / 100] : 0, max = ks.Count > 0 ? ks[ks.Count - 1] : 0;
+                Check(ks.Count > 100 && p50 > 0.9f && p50 < 1.1f && p99 <= 2f && max <= 2.8f, // 1.13: 2.7 on 4 cm where the straight rear border of the Mk2 meets the chine
+                    $"v1122 cover file {part}_{shape}: RCC cap UVs unstretched on {ks.Count} edges (x isometric: median {p50:F2}, p99 {p99:F2}, max {max:F2})");
+            }
+        }
+    }
+
+    // ---------- 1.13 ----------
+
+    // Ready-made covers: no tile and no RCC on the stack end faces (another part sits there), and a vertex budget.
+    static void V113CoverEndChecks()
+    {
+        string dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null && !System.IO.Directory.Exists(System.IO.Path.Combine(dir, "GameData", "AblatorDecals", "Covers"))) dir = System.IO.Path.GetDirectoryName(dir);
+        foreach (var (name, end, budget) in new[] { ("Mark1Cockpit", -0.25f, 20000), ("mk2Cockpit_Standard", -1.25f, 40000), ("mk3Cockpit_Shuttle", -1.25f, 135000) })
+            foreach (string shape in new[] { "Hex", "Square" })
+            {
+                TileResult r = CoverMesh.Read(System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir, "GameData", "AblatorDecals", "Covers", name + "_" + shape + ".bin")));
+                float past = r.Parts.Max(p => p.BinTriangles.Concat(p.CarbonBinTriangles).SelectMany(t => t).Max(i => end - p.Vertices[i].y));
+                int count = r.Parts.Sum(p => p.Vertices.Length);
+                Check(past < 0.012f && count < budget, $"v1.13 cover {name}_{shape}: tiles and RCC end at the stack joint ({past * 1000:F1} mm past it, < 12), {count} vertices (< {budget})");
+            }
+    }
+
     // ---------- meshes ----------
 
     struct Mesh
@@ -2027,6 +3163,16 @@ static class Program
     }
 
     // same settings the game module uses: cell = tile/2, smoothing radius = 0.4 * tile
+    static int CarbonCount(TileResult r, Func<Vector3, bool> where)
+    {
+        int n = 0;
+        foreach (PartTiles p in r.Parts)
+            if (p.CarbonBinTriangles != null)
+                foreach (int[] b in p.CarbonBinTriangles)
+                    foreach (int vi in b) if (where(p.Vertices[vi])) n++;
+        return n;
+    }
+
     static SurfaceIndex Index(Mesh m, float tile, float radius = 50, int[] owners = null) =>
         new SurfaceIndex(m.V, m.T, Vector3.zero, radius, Mathf.Max(tile * 0.5f, 0.05f), Mathf.Clamp(tile * 0.4f, 0.02f, 0.3f), owners);
 
@@ -2214,5 +3360,710 @@ static class Program
             }
         }
         return t;
+    }
+
+    // ---------- 1.13 ----------
+
+    // hull samples with nothing of the shield (tile, joint bed, RCC) above them: shoots a ray at every sample from outside
+    static List<Vector3> Bare(Run b, IEnumerable<(Vector3 p, Vector3 n)> samples, bool tiles = true, bool joints = true)
+    {
+        const float cell = 0.1f;
+        var grid = new Dictionary<(int, int, int), List<(Vector3 a, Vector3 b, Vector3 c)>>();
+        int Cell(float x) => Mathf.FloorToInt(x / cell);
+        foreach (PartTiles part in b.R.Parts)
+            foreach (int[] tri in part.CarbonBinTriangles.Concat(tiles ? part.BinTriangles : new int[0][]).Append(joints ? part.JointTriangles : new int[0]))
+                for (int i = 0; i + 2 < tri.Length; i += 3)
+                {
+                    Vector3 p0 = part.Vertices[tri[i]], p1 = part.Vertices[tri[i + 1]], p2 = part.Vertices[tri[i + 2]];
+                    Vector3 lo = Vector3.Min(p0, Vector3.Min(p1, p2)), hi = Vector3.Max(p0, Vector3.Max(p1, p2));
+                    for (int x = Cell(lo.x); x <= Cell(hi.x); x++)
+                        for (int y = Cell(lo.y); y <= Cell(hi.y); y++)
+                            for (int z = Cell(lo.z); z <= Cell(hi.z); z++)
+                            {
+                                if (!grid.TryGetValue((x, y, z), out var list)) grid[(x, y, z)] = list = new List<(Vector3, Vector3, Vector3)>();
+                                list.Add((p0, p1, p2));
+                            }
+                }
+        bool Hit(Vector3 o, Vector3 d, Vector3 a, Vector3 bb, Vector3 c)
+        {
+            Vector3 e1 = bb - a, e2 = c - a, q = Vector3.Cross(d, e2);
+            float det = Vector3.Dot(e1, q);
+            if (Mathf.Abs(det) < 1e-12f) return false;
+            Vector3 s = o - a, w = Vector3.Cross(s, e1);
+            float u = Vector3.Dot(s, q) / det, v = Vector3.Dot(d, w) / det, h = Vector3.Dot(e2, w) / det;
+            return u >= -1e-4f && v >= -1e-4f && u + v <= 1.0001f && h >= -0.001f && h <= 0.1f; // up to 10 cm above the hull (a tile across a tight round edge)
+        }
+        var bare = new List<Vector3>();
+        foreach (var (p, n) in samples)
+        {
+            bool hit = false;
+            for (int k = 0; k <= 10 && !hit; k++)
+            {
+                Vector3 at = p + n * (0.01f * k);
+                hit = grid.TryGetValue((Cell(at.x), Cell(at.y), Cell(at.z)), out var list) && list.Any(q => Hit(p, n, q.a, q.b, q.c));
+            }
+            if (!hit) bare.Add(p);
+        }
+        return bare;
+    }
+
+    // random points on the hull triangles whose normal and place pass the filter
+    static List<(Vector3 p, Vector3 n)> Samples(Mesh m, float perSquareMetre, Func<Vector3, Vector3, bool> where)
+    {
+        var rnd = new System.Random(7);
+        var res = new List<(Vector3, Vector3)>();
+        for (int i = 0; i < m.T.Length; i += 3)
+        {
+            Vector3 a = m.V[m.T[i]], e1 = m.V[m.T[i + 1]] - a, e2 = m.V[m.T[i + 2]] - a, c = Vector3.Cross(e1, e2);
+            double want = c.magnitude / 2 * perSquareMetre;
+            for (int k = (int)want + (rnd.NextDouble() < want % 1 ? 1 : 0); k > 0; k--)
+            {
+                float u = (float)rnd.NextDouble(), v = (float)rnd.NextDouble();
+                if (u + v > 1) { u = 1 - u; v = 1 - v; }
+                Vector3 p = a + e1 * u + e2 * v;
+                if (where(p, c.normalized)) res.Add((p, c.normalized));
+            }
+        }
+        return res;
+    }
+
+    // 1.13: windows: a row with hardly a gap is one box, tiles go between others and up to a window's own outline, round ones stay balls, and the cover ends straight and closed at a box
+    // wherever its sides fall in the pattern (hexagons left a ragged edge when the last site lay just inside)
+    static void V113WindowChecks()
+    {
+        var half = new Vector3(0.02f, 0.15f, 0.2f);
+        List<(Vector3 center, Vector3 half)> Row(float gap, float side) => TileBuilder.WindowBoxes(Enumerable.Range(0, 4)
+            .Select(i => (new Vector3(i == 3 ? -1.2f : 1.2f, i == 3 ? 0 : i * (0.31f + gap), i == 1 ? side : 0), half)), 0.1f);
+        var near = Row(0.015f, 0);
+        Check(near.Count == 2 && Mathf.Abs(near[0].half.y - (0.155f + 0.325f)) < 1e-4f && Mathf.Abs(near[0].center.y - 0.325f) < 1e-4f && Mathf.Abs(near[0].half.x - 0.14f) < 1e-4f,
+            $"v113 windows: a row of three 1.5 cm apart is one box ({near.Count} boxes with the one on the other side)");
+        Check(Row(0.03f, 0).Count == 4 && Row(0.015f, 0.15f).Count == 4, "v113 windows: more than a fifth of a tile apart or out of line: a box each");
+        Vector3 ball = TileBuilder.WindowKeepHalf(Vector3.one * 0.25f);
+        Check((ball - Vector3.one * 0.255f).magnitude < 1e-5f, "v113 windows: three equal sizes stay a ball");
+        // the Mk1-3 pod's four pairs of nozzles: a box each, along the pair, level
+        var balls = new List<Vector3>();
+        foreach (Vector2 q in new[] { new Vector2(0.9f, -0.75f), new Vector2(-0.9f, -0.75f), new Vector2(0.9f, 0.75f), new Vector2(-0.9f, 0.75f), new Vector2(0.75f, 0.9f), new Vector2(0.75f, -0.9f), new Vector2(-0.75f, 0.9f), new Vector2(-0.75f, -0.9f) })
+            balls.AddRange(new[] { new Vector3(q.x, -0.18f, q.y), Vector3.right * 0.12f, Vector3.up * 0.12f, Vector3.forward * 0.12f });
+        Vector3[] pairs = TileBuilder.NozzleBoxes(balls.ToArray(), Vector3.up);
+        Check(pairs.Length == 16 && Enumerable.Range(0, 4).All(i => Mathf.Abs(pairs[4 * i].x) - 0.825f < 1e-4f && Mathf.Abs(Mathf.Abs(pairs[4 * i].z) - 0.825f) < 1e-4f && Mathf.Abs(pairs[4 * i + 1].y) < 1e-5f &&
+              Mathf.Abs(Vector3.Dot(pairs[4 * i + 1], pairs[4 * i])) < 1e-4f && pairs[4 * i + 1].magnitude > 0.2f) && TileBuilder.NozzleBoxes(balls.Take(4).ToArray(), Vector3.up).SequenceEqual(balls.Take(4)) && TileBuilder.NozzleBoxes(null, Vector3.up) == null,
+            $"v113 windows: a capsule's nozzle pairs are one box each ({pairs.Length / 4}), a single one stays a ball");
+        Mesh plate = Quad(new Vector3(-2, -2, 0), new Vector3(4, 0, 0), new Vector3(0, 4, 0), Vector3.forward);
+        SurfaceIndex index = Index(plate, 0.1f);
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+        {
+            int points = 0, open = 0, twice = 0, inside = 0;
+            for (int k = 0; k < 8; k++)
+            {
+                Vector3 c = new Vector3(0.45f + 0.0125f * k, 0.03f + 0.0125f * k, 0), h = new Vector3(0.2f, 0.26f, 0.14f);
+                Run b = Build(index, new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 2.4f, Height = 2.4f,
+                    KeepOut = new[] { c, new Vector3(h.x, 0, 0), new Vector3(0, h.y, 0), new Vector3(0, 0, h.z) } }, Vector3.zero, Vector3.forward, Vector3.up);
+                inside += b.T.Count(t => t.Hull.Any(p => Mathf.Abs(p.x - c.x) < h.x - 0.001f && Mathf.Abs(p.y - c.y) < h.y - 0.001f));
+                for (float f = -0.6f; f <= 0.6f; f += 0.02f) // along each side, not at the corners (a tile is cut at one side only)
+                    foreach (float d in new[] { 0.004f, 0.02f, 0.04f })
+                        foreach (int side in new[] { -1, 1 })
+                            foreach (Vector3 p in new[] { new Vector3(c.x + side * (h.x + d), c.y + f * h.y, 0), new Vector3(c.x + f * h.x, c.y + side * (h.y + d), 0) })
+                            {
+                                points++;
+                                int n = b.T.Count(t => InPoly(t.Hull, p));
+                                if (n == 0) open++; else if (n > 1) twice++;
+                            }
+            }
+            Check(inside == 0 && open < 0.004f * points && twice < 0.004f * points, $"v113 windows {shape}: closed up to the box on all sides in 8 positions ({open} of {points} points open, {twice} twice, {inside} tiles inside)");
+
+            // the Mk1 crew cabin's strip on its round hull: the long sides are closed wherever the rows fall
+            Mesh cabin = Frustum(0.625f, 0.625f, -0.95f, 0.95f, 48, 1);
+            SurfaceIndex round = Index(cabin, 0.1f);
+            points = open = 0;
+            float deep = 0; // how far the outlines reach into the box (on the far side the foot goes in for the top to end at it: up to its thickness)
+            for (int k = 0; k < 24; k++)
+            {
+                float a = 0.17f * k / 24; // one row and a half
+                Vector3 n = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)), c = new Vector3(0.583f, 0, -0.156f), h = new Vector3(0.14f, 0.7645f, 0.1925f);
+                Run b = Build(round, new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 180, SealHull = true, TankAxis = Vector3.up,
+                    KeepOut = new[] { c, new Vector3(h.x, 0, 0), new Vector3(0, h.y, 0), new Vector3(0, 0, h.z) } }, n * 0.625f, n, Vector3.up);
+                foreach (Vector3 p in b.T.SelectMany(t => t.Hull))
+                    if (Mathf.Abs(p.x - c.x) < h.x) deep = Mathf.Max(deep, Mathf.Min(h.y - Mathf.Abs(p.y), h.z - Mathf.Abs(p.z - c.z)));
+                var rim = Samples(cabin, 40000, (p, m) => p.x > 0 && Mathf.Abs(p.y) < 0.6f && Mathf.Abs(p.z - c.z) > h.z + 0.004f && Mathf.Abs(p.z - c.z) < h.z + 0.04f);
+                points += rim.Count;
+                open += Bare(b, rim, true, false).Count;
+            }
+            Check(deep < 0.035f && open < 0.002f * points, $"v113 windows {shape}: the long sides of a strip on a round hull are closed in 24 turns ({open} of {points} points open, {1000 * deep:F1} mm into it)");
+
+            // an outline whose corners lie at different depths (the Mk2 inline cockpit's), a tile's centre a hair outside it: cut there all the same
+            var bent = new Dictionary<int, Vector3[]> { [0] = new[] { new Vector3(0.2f, -0.2f, 0.05f), new Vector3(0.2f, 0.2f, -0.05f), new Vector3(-0.2f, 0.2f, 0.05f), new Vector3(-0.2f, -0.2f, -0.05f) } };
+            float reach = 0;
+            foreach (float off in new[] { 1e-7f, 0.00005f, 0.0005f, 0.005f, 0.03f })
+                foreach (Vector3 q in Build(index, new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 2.4f, Height = 2.4f, SealHull = true, KeepOutLoops = bent,
+                    KeepOut = TileBuilder.LoopBox(bent[0]) }, new Vector3(0.2f + off, 0.03f, 0), Vector3.forward, Vector3.up).T.SelectMany(t => t.Hull))
+                    reach = Mathf.Max(reach, Mathf.Min(0.2f - Mathf.Abs(q.x), 0.2f - Mathf.Abs(q.y)));
+            Check(reach < 0.005f, $"v113 windows {shape}: no tile reaches into an outline with corners at different depths ({1000 * reach:F1} mm)");
+
+            // two oval windows with their outlines, 12 cm apart (the Mk1 crew cabin's): tiles or the dark sheet up to the glass and between them, nothing in it
+            Vector3[] Oval(float y) => Enumerable.Range(0, 16).Select(i => new Vector3(0.15f * Mathf.Cos(i * Mathf.PI / 8), y + 0.24f * Mathf.Sin(i * Mathf.PI / 8), 0)).ToArray();
+            var ovals = new Dictionary<int, Vector3[]> { [0] = Oval(0.30f), [1] = Oval(-0.30f) };
+            points = open = inside = 0;
+            int mid = 0, tiled = 0;
+            for (int k = 0; k < 6; k++)
+            {
+                Run b = Build(index, new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 2.4f, Height = 2.4f, SealHull = true, KeepOutLoops = ovals,
+                    KeepOut = TileBuilder.LoopBox(ovals[0]).Concat(TileBuilder.LoopBox(ovals[1])).ToArray() }, new Vector3(0.7f + 0.013f * k, 0.017f * k, 0), Vector3.forward, Vector3.up);
+                inside += b.T.Count(t => t.Hull.Any(p => ovals.Values.Any(o => InPoly(o.Select(q => q * 0.99f + 0.01f * new Vector3(0, Mathf.Sign(q.y) * 0.3f, 0)).ToArray(), p))));
+                var rim = Samples(plate, 200000, (p, m) => Mathf.Abs(p.x) < 0.2f && Mathf.Abs(p.y) < 0.6f && !ovals.Values.Any(o => InPoly(o.Select(q => q * 1.02f - 0.02f * new Vector3(0, Mathf.Sign(q.y) * 0.3f, 0)).ToArray(), p)));
+                points += rim.Count;
+                open += Bare(b, rim, true, true).Count;
+                var between = rim.Where(q => Mathf.Abs(q.p.x) < 0.05f && Mathf.Abs(q.p.y) < 0.05f).ToList();
+                mid += between.Count;
+                tiled += between.Count - Bare(b, between, true, false).Count;
+            }
+            Check(inside == 0 && open < 0.002f * points && tiled > 0.9f * mid, $"v113 windows {shape}: up to the outline of two oval ones in 6 positions ({open} of {points} points bare, {100f * tiled / mid:F0} % tiles between them, {inside} tiles inside)");
+        }
+
+        // a nozzle in the RCC shell: a round hole, and the shell stays one skin round it (only the faces the hole reaches are cut: slits beside it)
+        {
+            Mesh hull = Frustum(0.625f, 0.5f, -0.95f, 0.95f, 24, 1);
+            var at = new Vector3(0.55f, 0.05f, 0.08f);
+            Run b = Build(Index(hull, 0.1f), new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 180, FillHull = true, TankAxis = Vector3.up, CeramicSideDeg = 89.9f,
+                KeepOut = new[] { at, new Vector3(0.09f, 0, 0), new Vector3(0, 0.09f, 0), new Vector3(0, 0, 0.09f) } }, new Vector3(0.5625f, 0, 0), Vector3.right, Vector3.up);
+            var uses = new Dictionary<((int, int, int), (int, int, int)), int>();
+            (int, int, int) Key(Vector3 p) => (Mathf.RoundToInt(p.x * 5000), Mathf.RoundToInt(p.y * 5000), Mathf.RoundToInt(p.z * 5000));
+            foreach (PartTiles part in b.R.Parts)
+                foreach (int[] tri in part.CarbonBinTriangles)
+                    for (int i = 0; i < tri.Length; i++)
+                    {
+                        var p = Key(part.Vertices[tri[i]]);
+                        var q = Key(part.Vertices[tri[i / 3 * 3 + (i + 1) % 3]]);
+                        if (p.Equals(q)) continue;
+                        var key = p.CompareTo(q) < 0 ? (p, q) : (q, p);
+                        uses[key] = (uses.TryGetValue(key, out int n) ? n : 0) + 1;
+                    }
+            Vector3 Mid(((int, int, int), (int, int, int)) k) => new Vector3(k.Item1.Item1 + k.Item2.Item1, k.Item1.Item2 + k.Item2.Item2, k.Item1.Item3 + k.Item2.Item3) / 10000f;
+            int torn = uses.Count(u => u.Value == 1 && Mathf.Abs(Mid(u.Key).y) < 0.9f && (Mid(u.Key) - at).magnitude > 0.13f);
+            var ring = Samples(hull, 40000, (p, n) => n.x > 0.2f && (p - at).magnitude > 0.093f && (p - at).magnitude < 0.13f);
+            int bare = Bare(b, ring).Count;
+            Check(uses.Count > 100 && torn == 0 && bare < 0.01f * ring.Count, $"v113 windows: a nozzle's hole in the RCC shell is round and tears nothing beside it ({torn} open of {uses.Count} edges, {bare} of {ring.Count} points bare)");
+        }
+
+        // where the cover ends half way up a row of windows, the RCC strip runs straight below the row (it came in pieces between them)
+        foreach (var (upright, slope, sunk) in new[] { (0.2f, 0f, 0f), (0.12f, 0f, 0f), (0.12f, 35f, 0f), (0.12f, 20f, 0.05f) }) // slope: windows on the shoulder of the hull, as on the Mk2; sunk: deep in it
+        {
+            Mesh hull = Frustum(0.625f, 0.625f, -0.95f, 0.95f, 48, 1);
+            var keep = new List<Vector3>();
+            float cos = Mathf.Cos(slope * Mathf.Deg2Rad), sin = Mathf.Sin(slope * Mathf.Deg2Rad), foot = 0.6f * sin - upright * cos;
+            for (int i = -1; i <= 1; i++) keep.AddRange(new[] { new Vector3((0.6f - sunk) * cos, 0.55f * i, (0.6f - sunk) * sin), 0.14f * new Vector3(cos, 0, sin), new Vector3(0, 0.2f, 0), upright * new Vector3(-sin, 0, cos) });
+            Run b = Build(Index(hull, 0.1f), new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 95 + slope, SealHull = true, TankAxis = Vector3.up,
+                CarbonBorder = true, CarbonBorderWidth = 0.12f, KeepOut = keep.ToArray() }, new Vector3(0, 0, -0.625f), Vector3.back, Vector3.up);
+            float top = b.Vertices.Where(p => p.x > 0).Max(p => p.z), far = b.Vertices.Where(p => p.x < 0).Max(p => p.z);
+            Check(Mathf.Abs(top - foot) < 0.012f && Mathf.Abs(far - foot) < 0.012f && ValidMesh(b), $"v113 windows: the RCC strip ends straight below a row {2 * upright:F2} m high at {slope} deg ({top:F3} m, on the other side {far:F3}, windows from {foot:F3})");
+        }
+    }
+
+    // Fuselages, joint 0, the dark joint sheet does not count as cover: tank ends, cones, chines, the RCC strip between two parts and in a kink
+    static void V113HullChecks()
+    {
+        var bad = new List<string>(); // all scenes first, then fail
+        void Want(bool ok, string what) { if (!ok) bad.Add(what); }
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square, TileShape.Brick })
+        {
+            TileSettings Set(float wrap) => new TileSettings { Shape = shape, TileSize = 0.15f, Width = 9, Height = 9, MaxWrapDeg = wrap, Gap = 0, Thickness = 0.025f,
+                SealHull = true, TankAxis = Vector3.up, CarbonBorderWidth = shape == TileShape.Hex ? 0.12f : 0.16f };
+            float Dark(Run b, List<(Vector3 p, Vector3 n)> pts) => 100f * Bare(b, pts, true, false).Count / pts.Count;
+
+            // a 1.25 m tank cut on its end chamfers: the last row does not lean onto them, and the joints of all rows are closed
+            Mesh tank = Lathe(new[] { (-1f, 0.55f), (-0.95f, 0.625f), (0.95f, 0.625f), (1f, 0.55f) }, 24);
+            TileSettings ts = Set(180);
+            ts.CutPlanes = new[] { new Vector4(0, 1, 0, -0.94f), new Vector4(0, -1, 0, -0.94f) };
+            Run b0 = Build(Index(tank, 0.15f), ts, new Vector3(0.625f, 0, 0), Vector3.right, Vector3.up);
+            float lean = b0.T.Where(t => !t.Virtual && Mathf.Abs(t.Center.y) < 0.93f).Max(t => Mathf.Asin(Mathf.Abs(t.N.y))) * Mathf.Rad2Deg;
+            float dark = Dark(b0, Samples(tank, 20000, (p, n) => Mathf.Abs(p.y) < 0.93f));
+            Want(lean < 3 && dark < 0.3f && ValidMesh(b0), $"{shape}, tank end: rows lean {lean:F1} deg (< 3), {dark:F2} % dark (< 0.3)");
+
+            // where the end of a tank and the edge of the cover cross, the corner cell is laid as well, wherever the lattice falls
+            Mesh pipe = Frustum(0.625f, 0.625f, -1, 1, 24, 1);
+            float corner = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                TileSettings cs = Set(106);
+                float end = 0.8f + 0.025f * i;
+                cs.CutPlanes = new[] { new Vector4(0, 1, 0, -end), new Vector4(0, -1, 0, -end) };
+                Run b = Build(Index(pipe, 0.15f), cs, new Vector3(0.625f, 0, 0), Vector3.right, Vector3.up);
+                float Around(Vector3 p) => Vector3.Angle(new Vector3(p.x, 0, p.z), Vector3.right);
+                corner = Mathf.Max(corner, Dark(b, Samples(pipe, 60000, (p, n) => Mathf.Abs(p.y) < end - 0.005f && Mathf.Abs(p.y) > end - 0.05f && Around(p) < 105 && Around(p) > 101)));
+            }
+            Want(corner < 5, $"{shape}, corner of the cover on a tank: {corner:F1} % dark (< 5)");
+
+            // two faces meeting at 50 deg (chine of a Mk2 fuselage) that end at the cut: the last row is closed along the crease too
+            float chine = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                float end = 0.8f + 0.025f * i;
+                Vector3 side = new Vector3(-Mathf.Sin(25 * Mathf.Deg2Rad), 0, Mathf.Cos(25 * Mathf.Deg2Rad)), other = new Vector3(side.x, 0, -side.z);
+                Mesh wedge = Merge(Quad(new Vector3(0, -end, 0), side, new Vector3(0, 2 * end, 0), new Vector3(side.z, 0, -side.x)), Quad(new Vector3(0, -end, 0), other, new Vector3(0, 2 * end, 0), new Vector3(side.z, 0, side.x)));
+                TileSettings cs = Set(100);
+                cs.CutPlanes = new[] { new Vector4(0, 1, 0, -end + 0.003f), new Vector4(0, -1, 0, -end + 0.003f) };
+                Run b = Build(Index(wedge, 0.15f), cs, side * 0.4f, new Vector3(side.z, 0, -side.x), Vector3.up);
+                chine = Mathf.Max(chine, Dark(b, Samples(wedge, 60000, (p, n) => Mathf.Abs(p.y) < end - 0.008f && Mathf.Abs(p.y) > end - 0.1f && Mathf.Abs(p.z) < 0.06f)));
+            }
+            Want(chine < 3, $"{shape}, crease at the end of a hull: {chine:F1} % dark (< 3)");
+
+            // a slimmer part on the end of a tank (docking port): the ring of end face left free beside it is closed
+            Mesh body = Lathe(new[] { (-1f, 0f), (-1f, 0.625f), (0.98f, 0.625f), (1f, 0.605f), (1f, 0f) }, 24), port = Lathe(new[] { (1f, 0.45f), (1.4f, 0.45f), (1.4f, 0f) }, 24), both = Merge(body, port);
+            TileSettings es = Set(100);
+            es.Obstacle = new[] { false, true };
+            es.FillHull = true;
+            es.NeighborPos = port.V;
+            es.NeighborTri = port.T;
+            Run b2 = Build(Index(both, 0.15f, 50, Enumerable.Range(0, both.T.Length / 3).Select(i => i < body.T.Length / 3 ? 0 : 1).ToArray()), es, new Vector3(0.625f, 0, 0), Vector3.right, Vector3.up);
+            var ring = Samples(body, 20000, (p, n) => p.y > 0.99f && n.y > 0.9f && p.x > 0.1f && new Vector2(p.x, p.z).magnitude > 0.48f && new Vector2(p.x, p.z).magnitude < 0.59f);
+            dark = Dark(b2, ring);
+            Want(dark < 5 && ValidMesh(b2), $"{shape}, end face round a docking port: {dark:F1} % open (< 5)");
+
+            // an adapter cone: the lattice is stretched by the slope
+            Mesh cone = Frustum(1.25f, 0.625f, -0.75f, 0.75f, 24, 1);
+            Run b1 = Build(Index(cone, 0.15f), Set(180), new Vector3(0.9375f, 0, 0), new Vector3(1.5f, 0.625f, 0).normalized, new Vector3(-0.625f, 1.5f, 0).normalized);
+            dark = Dark(b1, Samples(cone, 3000, (p, n) => Mathf.Abs(p.y) < 0.65f));
+            Want(dark < 1 && ValidMesh(b1), $"{shape}, cone: {dark:F2} % dark (< 1)");
+
+            if (shape == TileShape.Brick) continue;
+
+            // a wall of two triangles 12 m long, two parts standing on its border 35 cm apart: the RCC runs its whole width between them, and
+            // nothing is left dark beside its round ends
+            Mesh Box(float y0, float y1) => Merge(Merge(Quad(new Vector3(0.1f, y0, 0), new Vector3(0, 0, 0.5f), new Vector3(0, y1 - y0, 0), Vector3.left), Quad(new Vector3(0.9f, y0, 0), new Vector3(0, 0, 0.5f), new Vector3(0, y1 - y0, 0), Vector3.right)),
+                Merge(Merge(Quad(new Vector3(0.1f, y0, 0), new Vector3(0, 0, 0.5f), new Vector3(0.8f, 0, 0), Vector3.down), Quad(new Vector3(0.1f, y1, 0), new Vector3(0, 0, 0.5f), new Vector3(0.8f, 0, 0), Vector3.up)),
+                    Quad(new Vector3(0.1f, y0, 0.5f), new Vector3(0.8f, 0, 0), new Vector3(0, y1 - y0, 0), Vector3.forward)));
+            Mesh wall = Quad(new Vector3(-3, -6, 0), new Vector3(4, 0, 0), new Vector3(0, 12, 0), Vector3.forward), scene = Merge(wall, Merge(Box(0.175f, 0.6f), Box(-0.6f, -0.175f)));
+            TileSettings ws = Set(60);
+            ws.CarbonBorder = true;
+            ws.CutPlanes = new[] { new Vector4(1, 0, 0, -0.5f) };
+            ws.Obstacle = new[] { false, true };
+            ws.NeighborPos = scene.V.Skip(4).ToArray();
+            ws.NeighborTri = scene.T.Skip(6).Select(i => i - 4).ToArray();
+            Run b3 = Build(Index(scene, 0.15f, 50, Enumerable.Range(0, scene.T.Length / 3).Select(i => i < 2 ? 0 : 1).ToArray()), ws, new Vector3(-0.4f, 0, 0), Vector3.forward, Vector3.up);
+            float w = ws.CarbonBorderWidth;
+            var strip = Samples(wall, 20000, (p, n) => Mathf.Abs(p.y) < 0.05f && p.x > 0.5f - w + 0.01f && p.x < 0.48f);
+            float gone = 100f * Bare(b3, strip, false, false).Count / strip.Count;
+            dark = Dark(b3, Samples(wall, 4000, (p, n) => p.x > -0.8f && p.x < 0.48f && Mathf.Abs(p.y) < 1.5f && !(p.x > 0.05f && Mathf.Abs(p.y) > 0.13f && Mathf.Abs(p.y) < 0.65f)));
+            Want(gone < 1 && dark < 0.5f && ValidMesh(b3), $"{shape}, RCC between two parts: {gone:F1} % of the strip missing (< 1), {dark:F2} % dark beside it (< 0.5)");
+
+            // a plate whose border turns outwards by 25 deg
+            TileSettings ks = Set(60);
+            ks.CarbonBorder = true;
+            var kv = new[] { new Vector3(-1, -3, 0), new Vector3(0.5f, -3, 0), new Vector3(0.5f, 0, 0), new Vector3(-1, 0, 0), new Vector3(0.5f + 3 * Mathf.Tan(25 * Mathf.Deg2Rad), 3, 0), new Vector3(-1, 3, 0) };
+            Mesh kink = new Mesh { V = kv, T = Oriented(kv, new[] { 0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5 }, _ => Vector3.forward) };
+            Run b4 = Build(Index(kink, 0.15f), ks, new Vector3(-0.3f, 0, 0), Vector3.forward, Vector3.up);
+            dark = Dark(b4, Samples(kink, 20000, (p, n) => p.x > -0.3f && Mathf.Abs(p.y) < 0.6f && p.x < 0.48f + Mathf.Max(0, p.y) * Mathf.Tan(25 * Mathf.Deg2Rad)));
+            Want(dark < 0.05f && ValidMesh(b4), $"{shape}, RCC in a kink: {dark:F2} % dark (< 0.05)");
+
+            // the tip of a small nose cone has tiles of its own that go right round, the same with an RCC border
+            // (ValidMesh only without: beside the strip one bevel 1 x 2 cm large has a corner normal 5 deg past its face, before and after)
+            Mesh small = Lathe(new[] { (0f, 0.31f), (0.2f, 0.27f), (0.35f, 0.19f), (0.45f, 0.12f), (0.55f, 0.06f), (0.58f, 0.03f), (0.595f, 0f) }, 18);
+            foreach (bool rcc in new[] { false, true })
+            {
+                TileSettings cap = Set(100);
+                cap.TileSize = 0.1f;
+                cap.TankAxis = Vector3.up;
+                cap.Width = cap.Height = 2.1f;
+                cap.CarbonBorder = rcc;
+                cap.SealHull = true;
+                cap.CutPlanes = new[] { new Vector4(0, -1, 0, 0) };
+                Run b5 = Build(Index(small, 0.1f), cap, new Vector3(0.27f, 0.2f, 0), Vector3.right, Vector3.up);
+                var tip = Samples(small, 40000, (p, n) => p.y > 0.42f && p.y < 0.59f);
+                float holes = 100f * Bare(b5, tip).Count / tip.Count;
+                float carbon = CarbonCount(b5.R, v => v.y > 0.45f);
+                Want(holes < 0.1f && carbon == 0 && (rcc || ValidMesh(b5)), $"{shape}, small nose cone{(rcc ? " with RCC" : "")}: {holes:F1} % of its tip bare (< 0.1), {carbon} corners of RCC on it");
+            }
+        }
+        Check(bad.Count == 0, $"v1.13 hulls: rows flat, joints closed, RCC whole{string.Concat(bad.Select(h => "\n     " + h))}");
+
+        // issue #3: the skin over what stands out of a smooth hull is cut on the planes, not chosen by whole triangles (spikes on a nose cone)
+        Mesh nose = Frustum(0.6f, 0.1f, 0, 1.5f, 24, 1);
+        PartTiles skin = TileBuilder.BuildVisualSkin(nose.V, nose.T, 0, new TileSettings { MaxWrapDeg = 180, TankAxis = Vector3.up }, Vector3.right, new[] { new Vector4(0, 1, 0, -0.7f) });
+        float top = skin.Vertices.Max(p => p.y), lowest = Enumerable.Range(0, 24).Min(i =>
+            skin.Vertices.Where(p => Vector3.Angle(new Vector3(p.x, 0, p.z), new Vector3(Mathf.Cos(i * Mathf.PI / 12), 0, Mathf.Sin(i * Mathf.PI / 12))) < 8).Select(p => p.y).DefaultIfEmpty(-1).Max());
+        Check(top < 0.73f && lowest > 0.69f, $"v1.13 issue #3: the skin of a cone cut at 0.70 m ends at {lowest:F2} to {top:F2} m all round");
+
+        // a bay whose middle drifts (Mk3 cargo ramp): outer walls count as outer, inner ones as inner, also at its ends
+        Mesh Lean(float r, float side) { Mesh m = Frustum(r, r, -2, 2, 16, 8); return new Mesh { V = m.V.Select(p => p + new Vector3(0, 0, 0.35f * p.y)).ToArray(), T = side > 0 ? m.T : m.T.Reverse().ToArray() }; }
+        Mesh shell = Lean(1, 1), inside = Lean(0.9f, -1);
+        Vector3 bay = TileBuilder.BayCenter(shell.V.Concat(inside.V).ToList(), out Vector3 drift);
+        int Inner(Mesh m) => Enumerable.Range(0, m.T.Length / 3).Count(i => TileBuilder.CargoBayInnerFace(m.V[m.T[3 * i]], m.V[m.T[3 * i + 1]], m.V[m.T[3 * i + 2]], bay, false, drift));
+        Check(Inner(shell) == 0 && Inner(inside) == inside.T.Length / 3, $"v1.13 leaning bay: {Inner(shell)} outer faces of {shell.T.Length / 3} taken for inner ones, {Inner(inside)} inner ones of {inside.T.Length / 3} found");
+
+        // intake mouths: a straight ring, a lip slanted to one side, a mouth sitting beside the full ring of a hull 40 cm ahead of it
+        List<Vector3> Ring(float r, float y, float slope, float x) => Enumerable.Range(0, 24).Select(i => new Vector3(x + r * Mathf.Cos(i * Mathf.PI / 12), y + slope * r * Mathf.Cos(i * Mathf.PI / 12), r * Mathf.Sin(i * Mathf.PI / 12))).ToList();
+        TileBuilder.IntakeFront(Ring(0.3f, 1, 0, 0).Concat(Ring(0.3f, 0.8f, 0, 0)).ToList(), Vector3.zero, Vector3.up, out bool s0, out bool w0);
+        TileBuilder.IntakeFront(Ring(0.3f, 1, 0.8f, 0).Concat(Ring(0.3f, 0.5f, 0, 0)).ToList(), Vector3.zero, Vector3.up, out bool s1, out bool w1);
+        float front = TileBuilder.IntakeFront(Ring(0.6f, 1.4f, 0, 0.8f).Concat(Ring(0.2f, 1, 0.3f, 0)).ToList(), Vector3.zero, Vector3.up, out bool s2, out bool w2);
+        Check(!s0 && w0 && s1 && w1 && s2 && !w2 && front < 1.1f, $"v1.13 intake lips: straight {s0}/{w0}, slanted {s1}/{w1}, beside a hull {s2}/{w2} with its front at {front:F2} m (not 1.40)");
+    }
+
+    // the price without the ablator in it (KSP: dry cost) must not get negative, whatever the thickness; thin shields cost what they did
+    static void V113PriceChecks()
+    {
+        double worst = double.MaxValue;
+        foreach (double area in new[] { 1.0, 46.47, 200 })
+            for (double t = 0.005; t < 0.3005; t += 0.005)
+            {
+                double units = ShieldMath.Capacity(area, t, 150, 100);
+                worst = Math.Min(worst, ShieldMath.Price(area, 20, units, 0.5) - units * 0.5);
+            }
+        double usual = ShieldMath.Price(10, 20, ShieldMath.Capacity(10, 0.025, 150, 100), 0.5);
+        Check(worst >= 0 && Math.Abs(usual - 200) < 1e-9, $"v1.13 shield price: at least {worst:F2} without its ablator, 10 m2 of 25 mm {usual:F0}");
+    }
+
+    // launched while the tiles were still being built: the craft holds no area and the part's default ablator, only then flight fills it
+    static void V113UnsizedChecks()
+    {
+        bool fresh = ShieldMath.Unsized(0, 7.5, 7.5), broken = ShieldMath.Unsized(double.NaN, 7.5, 7.5);
+        bool built = ShieldMath.Unsized(24.29, 91, 91), blocked = ShieldMath.Unsized(0, 0, 0), emptied = ShieldMath.Unsized(0, 40, 91); // blocked: the editor made it 0 units
+        Check(fresh && broken && !built && !blocked && !emptied, $"v1.13 shield launched before it was built: to be filled {fresh}, {broken}, others {built}, {blocked}, {emptied}");
+    }
+
+    // TileSettings.Wing was set by Preview and by these checks but never by the module: in the game no wing had its edges tiled by WingEdges.cs
+    static void V113ModuleSetsAllCheck()
+    {
+        string dir = AppDomain.CurrentDomain.BaseDirectory;
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir, "src", "AblatorDecals", "ModuleAblativeDecal.cs"))) dir = System.IO.Path.GetDirectoryName(dir);
+        string source = System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "src", "AblatorDecals", "ModuleAblativeDecal.cs"));
+        string[] builderOnly = { "BevelWidth", "BevelDepth", "Overlay" }; // fixed values; TileBuilder.OverlaySettings
+        string missing = string.Join(", ", typeof(TileSettings).GetFields().Select(f => f.Name).Except(builderOnly)
+            .Where(f => !System.Text.RegularExpressions.Regex.IsMatch(source, $@"(?m)\.{f}\s*=[^=]|out \w+\.{f}\b|^\s*{f} = ")));
+        Check(missing == "", $"v1.13 every tile setting is set by the module in the game (not set: {(missing == "" ? "none" : missing)})");
+    }
+
+    // GitHub issue 4: engine plumes of Waterfall are ordinary meshes in the engine part and were tiled in flight
+    static void V113EffectShaderChecks()
+    {
+        bool Skip(string shader) => TileBuilder.SkipShaders.Any(shader.Contains);
+        string[] effects = { "Waterfall/Additive", "Waterfall/Additive (Dynamic)", "Waterfall/Additive Directional", "Waterfall/Additive Cones (Volumetric)", "Waterfall/Alpha Directional",
+            "Waterfall/Billboard (Additive Directional)", "Waterfall/Distortion (Dynamic)", "Legacy Shaders/Particles/Additive", "KSP/Alpha/Translucent" };
+        string[] hulls = { "KSP/Diffuse", "KSP/Specular", "KSP/Bumped Specular (Mapped)", "KSP/Emissive/Bumped Specular", "KSP/Alpha/Cutoff", "SSTU/Masked", "Resurfaced/Standard" };
+        Check(effects.All(Skip) && !hulls.Any(Skip), $"v1.13 effect shaders: tiled {string.Join(", ", effects.Where(e => !Skip(e)))}; hull skipped {string.Join(", ", hulls.Where(Skip))}");
+    }
+
+    // Things that hang on a covered part: a shock cone intake's cowl is hull, its cone and the disc in its mouth are not; a flap's two
+    // broad faces end where the fin's beside it do.
+    static void V113AttachedPartChecks()
+    {
+        Mesh Flip(Mesh m) => new Mesh { V = m.V, T = m.T.Reverse().ToArray() };
+        // cowl r 0.62 -> 0.50 up to the lip at y = 0, duct inside it, cone from its tip at y = 0.7 down into the duct, disc across the mouth
+        Mesh cowl = Frustum(0.62f, 0.5f, -0.6f, 0, 24, 4), duct = Flip(Frustum(0.48f, 0.5f, -0.6f, 0, 24, 4)), cone = Frustum(0.45f, 0.01f, -0.3f, 0.7f, 24, 6), disc = Disc(0.45f, -0.01f, 24, Vector3.up);
+        List<Vector3> Soup(params Mesh[] ms) => ms.SelectMany(m => m.T.Select(i => m.V[i])).ToList();
+        List<Vector3> all = Soup(cowl, duct, cone, disc);
+        float front = TileBuilder.IntakeFront(all, Vector3.zero, Vector3.up, out bool slanted, out bool walls), tip = front;
+        float core = TileBuilder.IntakeCore(all, Vector3.zero, Vector3.up, slanted, ref front);
+        int Free(Mesh m) { List<Vector3> s = Soup(m); return Enumerable.Range(0, s.Count / 3).Count(i => TileBuilder.IntakeOpening(s[3 * i], s[3 * i + 1], s[3 * i + 2], Vector3.zero, Vector3.up, front, slanted, walls, core)); }
+        Check(Mathf.Abs(core - 0.5f) < 0.01f && tip > 0.69f && Mathf.Abs(front) < 0.03f && Free(cowl) == 0 && Free(cone) == cone.T.Length / 3 && Free(disc) == disc.T.Length / 3,
+            $"v1.13 shock cone intake: lip r {core:F2} at {front:F2} m (tip {tip:F2}), free: cowl {Free(cowl)}, cone {Free(cone)} of {cone.T.Length / 3}, disc {Free(disc)} of {disc.T.Length / 3}");
+
+        Mesh Slab(float x0, float y0, float z0, float w, float h, float d) =>
+            Merge(Merge(Merge(Quad(new Vector3(x0, y0, z0 + d), new Vector3(w, 0, 0), new Vector3(0, h, 0), Vector3.forward), Quad(new Vector3(x0, y0, z0), new Vector3(w, 0, 0), new Vector3(0, h, 0), Vector3.back)),
+            Merge(Quad(new Vector3(x0 + w, y0, z0), new Vector3(0, h, 0), new Vector3(0, 0, d), Vector3.right), Quad(new Vector3(x0, y0, z0), new Vector3(0, h, 0), new Vector3(0, 0, d), Vector3.left))),
+            Merge(Quad(new Vector3(x0, y0 + h, z0), new Vector3(w, 0, 0), new Vector3(0, 0, d), Vector3.up), Quad(new Vector3(x0, y0, z0), new Vector3(w, 0, 0), new Vector3(0, 0, d), Vector3.down)));
+        // a 1 x 0.6 m flap 6 cm thick, the decal's normal 70 and 110 deg off its broad faces (z)
+        Mesh flap = Slab(-0.5f, -0.3f, -0.03f, 1, 0.6f, 0.06f);
+        (int near, int far) Sides(float limit)
+        {
+            TileSettings os = TileBuilder.OverlaySettings(new TileSettings { TileSize = 0.1f, Gap = 0.004f, Thickness = 0.025f, MaxWrapDeg = 100 });
+            os.Skin = true;
+            os.WrapOwner = new[] { true };
+            os.WrapN = new Vector3(Mathf.Sin(70 * Mathf.Deg2Rad), 0, Mathf.Cos(70 * Mathf.Deg2Rad));
+            os.MaxWrapDeg = 150;
+            os.FlatWrapDeg = limit;
+            Vector3[] p = TileBuilder.BuildOverlay(flap.V, flap.T, new int[flap.T.Length / 3], new[] { false }, null, os).Parts.SelectMany(q => q.Vertices).Where(q => Mathf.Abs(q.x) < 0.4f && Mathf.Abs(q.y) < 0.2f).ToArray();
+            return (p.Count(q => q.z > 0.05f), p.Count(q => q.z < -0.05f));
+        }
+        var old = Sides(0);
+        var now = Sides(100);
+        Check(old.near > 30 && old.far > 30 && now.near == old.near && now.far == 0, $"v1.13 flap on a leaning fin: {now.near} tile corners on the side the fin has them, {now.far} on the other (without the limit {old.far})");
+
+        // the same flap pushed into a hull, all but its last 8 cm or altogether: its broad faces are two big triangles each, their middles deep inside
+        int Out(float skinAt)
+        {
+            Mesh both = Merge(flap, Slab(skinAt - 2, -0.6f, -0.4f, 2, 1.2f, 0.8f));
+            TileSettings os = TileBuilder.OverlaySettings(new TileSettings { TileSize = 0.1f, Gap = 0.004f, Thickness = 0.025f });
+            os.Skin = true;
+            return TileBuilder.BuildOverlay(both.V, both.T, Enumerable.Range(0, both.T.Length / 3).Select(i => i < flap.T.Length / 3 ? 0 : 1).ToArray(), new[] { false, true }, null, os)
+                .Parts.SelectMany(q => q.Vertices).Count(q => q.x > 0.43f && q.x < 0.49f && Mathf.Abs(q.z) > 0.05f);
+        }
+        Check(Out(0.42f) > 10 && Out(0.7f) == 0, $"v1.13 canard root pushed into the nose: {Out(0.42f)} tile corners on the 8 cm that show, {Out(0.7f)} when all of it is inside");
+    }
+
+    // No hole down to the hull anywhere inside the cover, with and without RCC: over creases and chines, along a slanted cut plane,
+    // round a leading edge and across the joint of two stacked parts.
+    // 1.13: the RCC bands of two shields on one stack run into their joint and meet there: same line, width and height, cut straight. Also where the
+    // parts reach into each other, and on a tapering hull (its flanks lean towards the joint)
+    // the RCC strip along a round hull: closed up to a wing standing in it, its highlights smooth
+    static void V113StripChecks()
+    {
+        // the hull comes in small faces, as the game's smoothed ones: every second one beside the wing's foot was missing (saw teeth)
+        Mesh hull = Frustum(0.625f, 0.625f, -0.95f, 0.95f, 48, 27);
+        Vector3 at = new Vector3(0.4f, -0.8f, 0), x = new Vector3(1.2f, 0, 0), y = new Vector3(0, 1.6f, 0), z = new Vector3(0, 0, 0.03f);
+        Mesh wing = Merge(Merge(Quad(at, x, y, Vector3.back), Quad(at + z, x, y, Vector3.forward)), Merge(Quad(at + x, y, z, Vector3.right), Merge(Quad(at, x, z, Vector3.down), Quad(at + y, x, z, Vector3.up))));
+        var set = new TileSettings { Shape = TileShape.Hex, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 100, SealHull = true, TankAxis = Vector3.up, CarbonBorder = true, CarbonBorderWidth = 0.12f, Obstacle = new[] { false, true } };
+        Run b = Build(Index(Merge(hull, wing), 0.1f, 50, Enumerable.Repeat(0, hull.T.Length / 3).Concat(Enumerable.Repeat(1, wing.T.Length / 3)).ToArray()), set, new Vector3(0, 0, -0.625f), Vector3.back, Vector3.up);
+        var beside = Samples(hull, 60000, (p, n) => p.x > 0 && Mathf.Abs(p.y) < 0.75f && p.z > 0.034f && p.z < 0.1f);
+        int bare = Bare(b, beside).Count;
+        Check(beside.Count > 1000 && bare < 0.002f * beside.Count, $"v113 strip: closed up to the foot of a wing standing in it ({bare} of {beside.Count} points bare)");
+
+        // faces 16 cm wide: the normals follow the round hull, the rounded lip has its corners in rows
+        Mesh coarse = Frustum(0.625f, 0.625f, -0.95f, 0.95f, 24, 1);
+        set.Obstacle = null;
+        b = Build(Index(coarse, 0.1f), set, new Vector3(0, 0, -0.625f), Vector3.back, Vector3.up);
+        float lip = 0.38f * 0.12f, off = 0, worst = 0;
+        int seen = 0, row = 0;
+        foreach (PartTiles part in b.R.Parts)
+            foreach (int i in part.CarbonBinTriangles.SelectMany(t => t).Distinct())
+            {
+                Vector3 p = part.Vertices[i], n = part.Normals[i], round = new Vector3(p.x, 0, p.z).normalized;
+                if (p.x < 0 || Mathf.Abs(p.y) > 0.7f || Vector3.Dot(n, round) < 0.02f) continue;
+                float d = 0.625f * (10 * Mathf.Deg2Rad - Mathf.Atan2(p.z, p.x)); // from the border, round the hull
+                seen++;
+                if (d > lip + 0.004f) worst = Mathf.Max(worst, Vector3.Angle(n, round));
+                else if (Mathf.Abs(d - lip) < 0.003f) row++;
+                off = Mathf.Max(off, Mathf.Abs(n.y));
+            }
+        Check(seen > 100 && worst < 4 && off < 0.03f && row > 10, $"v113 strip: normals follow the round hull ({worst:F1} deg off, {off:F3} along it), {row} corners in the row where the lip begins");
+    }
+
+    // black gaps between the tiles and the RCC of a wing: where its outline has a step near the tip, and beyond a crease just inside the strip
+    static void V113RoundTankCheck()
+    {
+        // a ball tank beside its part origin, on two struts: the struts stay bare, the closed skin covers the whole ball, also under them
+        var mid = new Vector3(0, 0.1f, -0.6f);
+        Mesh ball = Sphere(0.45f, 24, 12), strut = Frustum(0.03f, 0.03f, -0.5f, 0.5f, 6, 1);
+        ball.V = ball.V.Select(p => p + mid).ToArray();
+        Mesh both = Merge(Merge(strut, ball), new Mesh { V = strut.V.Select(p => p + new Vector3(0.4f, 0, -0.3f)).ToArray(), T = strut.T });
+        List<Vector3> pos = both.V.ToList();
+        List<int> tri = both.T.ToList(), owner = Enumerable.Repeat(0, both.T.Length / 3).ToList();
+        Vector3 at = PartPredictor.DropStruts(pos, tri, owner, 0);
+        Check((at - mid).magnitude < 1e-3f && tri.Count == ball.T.Length && owner.Count == tri.Count / 3, $"v1.13 round tank: {(both.T.Length - tri.Count) / 3} strut faces left out of {both.T.Length / 3}, middle off by {(at - mid).magnitude * 1000:F1} mm");
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+        {
+            var set = new TileSettings { Shape = shape, TileSize = 0.2f, Thickness = 0.02f, Width = 4, Height = 4, MaxWrapDeg = 180, SealHull = true, TankAxis = Vector3.up, TankCenter = at, Skin = true, OwnEnds = true };
+            Run b = Build(Index(new Mesh { V = both.V, T = tri.ToArray() }, 0.2f), set, mid + 0.45f * Vector3.back, Vector3.back, Vector3.up);
+            var bare = Bare(b, Samples(ball, 400, (p, n) => true));
+            Check(b.R.OnSurface && ValidMesh(b) && bare.Count == 0, $"v1.13 round tank {shape}: closed skin all round, {bare.Count} points bare");
+        }
+    }
+
+    // 1.13: where a bevelled leading edge ends in a corner beside another part (fin foot, wing kink of a shuttle) the facets of the corner are RCC as a
+    // whole and the tiles of the end face reach right up to it: there were slivers of both, a hole behind them, and a tile on top of the RCC
+    static void V113WingCornerCheck()
+    {
+        // corner points of the deck and of the two bevel lines round it, half thickness 9.4 cm; mirrored for the other side of the ship
+        Vector2[][] ring =
+        {
+            new[] { new Vector2(1.11f, 1.38f), new Vector2(1.11f, 1.38f), new Vector2(-2.6f, -0.5f), new Vector2(-2.6f, -0.5f), new Vector2(1.11f, -0.5f), new Vector2(1.11f, -0.5f) },
+            new[] { new Vector2(1.15f, 1.38f), new Vector2(1.11f, 1.505f), new Vector2(-2.6f, -0.375f), new Vector2(-2.6f, -0.625f), new Vector2(1.11f, -0.625f), new Vector2(1.15f, -0.5f) },
+            new[] { new Vector2(1.17f, 1.38f), new Vector2(1.11f, 1.57f), new Vector2(-2.6f, -0.31f), new Vector2(-2.6f, -0.69f), new Vector2(1.11f, -0.69f), new Vector2(1.17f, -0.5f) },
+        };
+        float[] high = { 0.094f, 0.063f, 0 };
+        var seen = new List<string>();
+        bool ok = true;
+        foreach (float end in new[] { 1.6f, 1.4f }) // the other part reaches past the corner or just to it
+        foreach (int side in new[] { 1, -1 })
+        {
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            void Tri(Vector3 a, Vector3 q, Vector3 c)
+            {
+                Vector3 n = Vector3.Cross(q - a, c - a), mid = (a + q + c) / 3;
+                if (n.magnitude < 1e-7f) return;
+                bool flip = Vector3.Dot(n, mid - new Vector3(-0.1f * side, -0.1f, 0)) < 0;
+                foreach (Vector3 p in flip ? new[] { a, c, q } : new[] { a, q, c }) { t.Add(v.Count); v.Add(p); }
+            }
+            Vector3 At(int r, int i, int up) => new Vector3(side * ring[r][i % 6].x, ring[r][i % 6].y, up * high[r]);
+            foreach (int up in new[] { 1, -1 })
+            {
+                Tri(At(0, 0, up), At(0, 2, up), At(0, 4, up));
+                for (int r = 0; r < 2; r++)
+                    for (int i = 0; i < 6; i++) { Tri(At(r, i, up), At(r + 1, i, up), At(r + 1, i + 1, up)); Tri(At(r, i, up), At(r + 1, i + 1, up), At(r, i + 1, up)); }
+            }
+            var fin = new Mesh { V = v.ToArray(), T = t.ToArray() };
+            Mesh wing = Merge(Quad(new Vector3(side * 1.15f - 0.15f, -0.65f, 0.06f), new Vector3(0.3f, 0, 0), new Vector3(0, end + 0.65f, 0), Vector3.forward), // the wing it stands on
+                Merge(Quad(new Vector3(side * 1.15f - 0.15f, -0.65f, -2), new Vector3(0, end + 0.65f, 0), new Vector3(0, 0, 2.06f), Vector3.left),
+                      Quad(new Vector3(side * 1.15f + 0.15f, -0.65f, -2), new Vector3(0, end + 0.65f, 0), new Vector3(0, 0, 2.06f), Vector3.right)));
+            var pts = Samples(fin, 20000, (p, n) => p.z > 0.012f && p.x * side > 0.9f && p.y > 1);
+            var facets = Samples(fin, 20000, (p, n) => p.z > 0.02f && p.x * side > 1.115f && p.y > 1.39f);
+            foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+            {
+                int bare = 0, tiles = 0;
+                foreach (float shift in new[] { 0f, 0.03f, 0.06f })
+                {
+                    var set = new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 10, Height = 10, MaxWrapDeg = 150, SealHull = true, Wing = true, WingEdge = true, CarbonBorder = true,
+                        CarbonBorderWidth = 0.12f, CutPlanes = new[] { new Vector4(0, 0, -1, -0.004f) }, NeighborPos = wing.V, NeighborTri = wing.T, TankAxis = Vector3.up };
+                    Run b = Build(Index(fin, 0.1f), set, new Vector3(side * shift, shift, 0.094f), Vector3.forward, Vector3.up);
+                    bare = Math.Max(bare, Bare(b, pts, joints: false).Count);
+                    foreach (PartTiles q in b.R.Parts) q.BinTriangles = new int[0][];
+                    tiles = Math.Max(tiles, Bare(b, facets, joints: false).Count); // no RCC there
+                    ok &= ValidMesh(b, joints: false);
+                }
+                ok &= pts.Count > 2000 && facets.Count > 100 && bare < 0.002f * pts.Count && tiles == 0;
+                seen.Add($"{shape} {(side > 0 ? "right" : "left")} {end:F1}: {bare} of {pts.Count} bare, {tiles} of {facets.Count} on the corner without RCC");
+            }
+        }
+        Check(ok, $"v113 wing: RCC closes the corner beside another part, tiles right behind it: {string.Join("; ", seen)}");
+    }
+
+    static void V113WingTipChecks()
+    {
+        Vector3 At(Vector2 q, float z) => new Vector3(q.x, q.y, z);
+        Mesh Plate(Vector2[] deck, Vector2[] rim, float high, float low) // both decks, the faces falling from them to the rim (deck = rim: none), and the rim
+        {
+            Mesh m = default;
+            Vector2 c = deck.Aggregate((a, b) => a + b) / deck.Length;
+            void Add(Vector3 n, params Vector3[] p) { Mesh q = new Mesh { V = p, T = Oriented(p, p.Length == 3 ? new[] { 0, 1, 2 } : new[] { 0, 1, 2, 0, 2, 3 }, _ => n) }; m = m.V == null ? q : Merge(m, q); }
+            for (int i = 0; i < deck.Length; i++)
+            {
+                int j = (i + 1) % deck.Length;
+                foreach (int up in new[] { 1, -1 })
+                {
+                    Add(Vector3.forward * up, At(c, up * high), At(deck[i], up * high), At(deck[j], up * high));
+                    if ((deck[i] - rim[i]).magnitude + (deck[j] - rim[j]).magnitude > 1e-5f) Add(Vector3.forward * up, At(deck[i], up * high), At(rim[i], up * low), At(rim[j], up * low), At(deck[j], up * high));
+                }
+                Vector2 e = rim[j] - rim[i];
+                Add(new Vector3(e.y, -e.x, 0), At(rim[i], low), At(rim[j], low), At(rim[j], -low), At(rim[i], -low));
+            }
+            return m;
+        }
+        Vector2[] tip = { new Vector2(0.6f, 0.7f), new Vector2(-0.18f, 0.08f), new Vector2(-0.18f, 0.043f), new Vector2(-0.3f, -0.117f), new Vector2(-0.3f, -0.7f), new Vector2(0.6f, -0.7f) };
+        Vector2[] rect = { new Vector2(0.6f, 0.7f), new Vector2(-0.6f, 0.7f), new Vector2(-0.6f, -0.7f), new Vector2(0.6f, -0.7f) }, inner = (Vector2[])rect.Clone();
+        inner[0].x = 0.485f; inner[3].x = 0.455f;
+        var seen = new List<string>();
+        bool ok = true;
+        foreach (var (what, wing) in new[] { ("a step in the outline", Plate(tip, tip, 0.02f, 0.02f)), ("a crease just inside the strip", Plate(inner, rect, 0.065f, 0.01f)) })
+            foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+            {
+                var pts = Samples(wing, 20000, (p, n) => n.z > 0.5f && Mathf.Abs(p.y) < 0.55f);
+                int worst = 0;
+                foreach (float shift in new[] { 0f, 0.03f, 0.06f })
+                {
+                    var set = new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 100, SealHull = true, Wing = true, WingEdge = true, CarbonBorder = true, CarbonBorderWidth = 0.12f };
+                    Run b = Build(Index(wing, 0.1f), set, new Vector3(0.1f + shift, shift, wing.V.Max(p => p.z)), Vector3.forward, Vector3.up);
+                    worst = Math.Max(worst, Bare(b, pts, joints: false).Count);
+                    ok &= ValidMesh(b, joints: false);
+                }
+                ok &= pts.Count > 5000 && worst < 0.0005f * pts.Count;
+                seen.Add($"{shape}, {what}: {worst} of {pts.Count}");
+            }
+        Check(ok, $"v113 wing: tiles up to the RCC, points showing the joint bed: {string.Join("; ", seen)}");
+
+        // no RCC on a hand's breadth of edge between two other parts (Nemesis, Star Ranger), nor where an elevon was pushed so deep into the
+        // wing that the edge lies in its middle (StarLancer)
+        Mesh panel = Plate(rect, rect, 0.17f, 0.17f);
+        Mesh Block(float x0, float x1, float y0, float y1, float h)
+        {
+            Vector2[] q = { new Vector2(x1, y1), new Vector2(x0, y1), new Vector2(x0, y0), new Vector2(x1, y0) };
+            return Plate(q, q, h, h);
+        }
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+        {
+            int Rcc(Mesh other, bool glued)
+            {
+                var set = new TileSettings { Shape = shape, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 100, SealHull = true, Wing = true, WingEdge = true, CarbonBorder = true, CarbonBorderWidth = 0.12f };
+                Mesh all = glued ? Merge(panel, other) : panel;
+                if (glued) set.Obstacle = new[] { false, true };
+                else { set.NeighborPos = other.V; set.NeighborTri = other.T; }
+                Run b = Build(Index(all, 0.1f, 50, glued ? Enumerable.Range(0, all.T.Length / 3).Select(k => k < panel.T.Length / 3 ? 0 : 1).ToArray() : null), set, new Vector3(0.2f, 0, 0.17f), Vector3.forward, Vector3.up);
+                return CarbonCount(b.R, v => v.x < -0.45f && Mathf.Abs(v.y) < 0.09f);
+            }
+            int narrow = Rcc(Merge(Block(-1.1f, -0.595f, 0.1f, 0.9f, 0.19f), Block(-1.1f, -0.595f, -0.9f, -0.1f, 0.19f)), false);
+            int wide = Rcc(Merge(Block(-1.1f, -0.595f, 0.35f, 0.9f, 0.19f), Block(-1.1f, -0.595f, -0.9f, -0.35f, 0.19f)), false);
+            int deep = Rcc(Block(-1.1f, -0.2f, -0.5f, 0.5f, 0.1f), true);
+            Check(narrow == 0 && wide > 10 && deep == 0, $"v113 wing {shape}: RCC in a 20 cm gap between two parts {narrow} (0), in a 70 cm one {wide}, behind an elevon pushed deep into the wing {deep} (0)");
+        }
+        // a wing tip cut off at 45 degrees, 30 cm long, another part beside its far end: the 10 to 15 cm left free go with the rest,
+        // both triangles of the face, not only the one that has its centre behind the other part
+        const float cut = 0.2121f;
+        Vector2 first = new Vector2(-0.6f + cut, 0.7f), last = new Vector2(-0.6f, 0.7f - cut), way = (last - first).normalized, outward = new Vector2(way.y, -way.x);
+        Vector2[] clipped = { rect[0], first, last, rect[2], rect[3] };
+        Mesh tipCut = Plate(clipped, clipped, 0.06f, 0.06f);
+        foreach (bool far in new[] { true, false })
+        {
+            float Area(float free)
+            {
+                Vector2 q0 = far ? first + way * free : first - way * 0.5f, q1 = far ? last + way * 0.5f : last - way * free;
+                Vector2[] q = { q0 + outward * 0.005f, q0 + outward * 0.5f, q1 + outward * 0.5f, q1 + outward * 0.005f };
+                Mesh other = Plate(q, q, 0.15f, 0.15f);
+                var set = new TileSettings { Shape = TileShape.Square, TileSize = 0.1f, Gap = 0, Thickness = 0.025f, Width = 4, Height = 4, MaxWrapDeg = 100, SealHull = true, Wing = true, WingEdge = true, CarbonBorder = true, CarbonBorderWidth = 0.16f, NeighborPos = other.V, NeighborTri = other.T };
+                Run b = Build(Index(tipCut, 0.1f), set, new Vector3(0, 0, 0.06f), Vector3.forward, Vector3.up);
+                return b.R.Parts.Sum(q2 => q2.CarbonBinAreas.Sum());
+            }
+            float[] shut = new[] { 0.04f, 0.08f, 0.11f, 0.13f }.Select(Area).ToArray();
+            float open = Area(0.22f);
+            Check(shut.Max() - shut.Min() < 0.002f && open > shut.Max() + 0.005f, $"v113 wing: a short edge half behind another part is RCC as a whole or not at all, m2 with 4, 8, 11, 13 cm free: {string.Join(", ", shut.Select(x => x.ToString("F4")))}, 22 cm: {open:F4}");
+        }
+    }
+
+    static void V113BandJointChecks()
+    {
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+            foreach (float taper in new[] { 0f, 0.12f, 0.45f }) // 0.45: the flank leans by 29 deg; no strip along the joint there either
+                foreach (float into in new[] { 0f, 0.03f, 0.2f })
+                {
+                    Mesh Part(float y0, float y1)
+                    {
+                        Mesh m = Merge(Cylinder(1.25f, y0, y1, 48, 0, 0, 0), Merge(Disc(1.25f, y1, 48, Vector3.up), Disc(1.25f, y0, 48, Vector3.down)));
+                        return new Mesh { V = m.V.Select(p => new Vector3(p.x * (1 - taper * p.y), p.y, p.z * (1 - taper * p.y))).ToArray(), T = m.T };
+                    }
+                    Mesh lower = Part(-2, into / 2), upper = Part(-into / 2, 2);
+                    var ends = new List<(float lo, float hi, float r)>();
+                    foreach (bool up in new[] { false, true })
+                    {
+                        Mesh own = up ? upper : lower, other = up ? lower : upper;
+                        float side = up ? -1 : 1; // the joint lies at y = 0 for both
+                        var set = new TileSettings
+                        {
+                            Shape = shape, TileSize = 0.15f, Width = 9, Height = 9, MaxWrapDeg = 100, Gap = 0.004f, Thickness = 0.025f, TankAxis = Vector3.up, CarbonBorder = true, CarbonBorderWidth = 0.18f,
+                            CutPlanes = new[] { new Vector4(0, side, 0, 0), new Vector4(0, -side, 0, -2) }, NeighborPos = other.V, NeighborTri = other.T, NeighborOwner = new int[other.T.Length / 3]
+                        };
+                        Run b = Build(Index(own, 0.15f), set, new Vector3(1.25f, -side, 0), Vector3.right, Vector3.up);
+                        var at = b.R.Parts.SelectMany(p => p.CarbonBinTriangles.SelectMany(t => t.Select(i => p.Vertices[i]))).Where(p => p.z > 0 && Mathf.Abs(p.y) < 0.001f).ToList(); // the rim itself, not the next row of corners lifted to near it
+                        if (at.Count == 0) { ends.Add((0, 0, 0)); continue; }
+                        ends.Add((at.Min(p => Mathf.Atan2(p.z, p.x)) * 1.25f, at.Max(p => Mathf.Atan2(p.z, p.x)) * 1.25f, at.Max(p => new Vector2(p.x, p.z).magnitude)));
+                    }
+                    var (a, c) = (ends[0], ends[1]);
+                    Check(a.hi - a.lo > 0.17f && a.hi - a.lo < 0.25f && c.hi - c.lo > 0.17f && Mathf.Abs(a.lo - c.lo) < 0.006f && Mathf.Abs(a.hi - c.hi) < 0.006f && Mathf.Abs(a.r - c.r) < 0.003f,
+                        $"v1.13 band joint {shape}, taper {taper}, parts {into:F2} m into each other: strips {a.lo:F3}..{a.hi:F3} and {c.lo:F3}..{c.hi:F3} m round the hull, tops {a.r:F3} and {c.r:F3} m");
+                }
+    }
+
+    static void V113CoverageChecks()
+    {
+        const float r = 1.25f;
+        Mesh lower = Merge(Cylinder(r, -2, 0, 48, 0, 0, 0), Merge(Disc(r, 0, 48, Vector3.up), Disc(r, -2, 48, Vector3.down)));
+        Mesh upper = Merge(Cylinder(r, 0, 2, 48, 0, 0, 0), Merge(Disc(r, 2, 48, Vector3.up), Disc(r, 0, 48, Vector3.down)));
+        Mesh stack = Merge(lower, upper), belly = Mk3Belly(), wing = Wing(0.1f, -2, 1.5f, 8);
+        int[] stackOwners = Enumerable.Range(0, stack.T.Length / 3).Select(i => i < lower.T.Length / 3 ? 0 : 1).ToArray();
+        var holes = new List<string>(); // all scenes first, then fail
+        Vector4 slant = new Vector4(Mathf.Cos(0.7f), Mathf.Sin(0.7f), 0, -0.5f); // 40 deg across the rows
+        foreach (TileShape shape in new[] { TileShape.Hex, TileShape.Square })
+            foreach (bool rcc in new[] { false, true })
+            {
+                TileSettings Set(float w, float h, float wrap) => new TileSettings { Shape = shape, TileSize = 0.15f, Width = w, Height = h, MaxWrapDeg = wrap, Gap = 0.004f, Thickness = 0.025f,
+                    CarbonBorder = rcc, CarbonBorderWidth = shape == TileShape.Hex ? 0.18f : 0.24f };
+                void Covered(string what, Run b, List<(Vector3 p, Vector3 n)> pts, int allowed = 0)
+                {
+                    var bare = Bare(b, pts);
+                    Check(b.R.OnSurface && pts.Count > 1000 && ValidMesh(b), $"v1.13 coverage {shape}, {what}: mesh valid");
+                    if (bare.Count > allowed) holes.Add(
+                        $"{shape}{(rcc ? " + RCC" : "")}, {what}: {bare.Count} of {pts.Count} hull points bare (<= {allowed}){(bare.Count > 0 ? ", e.g. " + string.Join(" ", bare.Where((_, i) => i % (bare.Count / 8 + 1) == 0).Select(q => $"({q.x:F3}|{q.y:F3}|{q.z:F3})")) : "")}");
+                }
+                Covered("Mk3 belly and chine", Build(Index(belly, 0.15f), Set(8, 8, 60), Vector3.zero, Vector3.forward, Vector3.up),
+                    Samples(belly, 1500, (p, n) => n.z > 0.55f && Mathf.Abs(p.y) < 1.4f));
+                TileSettings cut = Set(6, 6, 60);
+                cut.CutPlanes = new[] { slant };
+                Covered("slanted cut plane", Build(Index(BigPlane, 0.15f), cut, Vector3.zero, Vector3.forward, Vector3.up),
+                    Samples(BigPlane, 400, (p, n) => Mathf.Abs(p.x) < 2.5f && Mathf.Abs(p.y) < 2.5f && slant.x * p.x + slant.y * p.y < 0.495f));
+                Covered("two stacked parts", Build(Index(stack, 0.15f, 50, stackOwners), Set(8, 3, 70), new Vector3(r, 0.3f, 0), Vector3.right, Vector3.up),
+                    Samples(stack, 1500, (p, n) => Mathf.Abs(n.y) < 0.1f && Mathf.Atan2(Mathf.Abs(p.z), p.x) < 65 * Mathf.Deg2Rad && p.y > -1.1f && p.y < 1.7f));
+                TileSettings edge = Set(6, 6, 100); // as the game sets it for wings
+                edge.Wing = true;
+                edge.WingEdge = rcc;
+                Covered("wing with a round leading edge", Build(Index(wing, 0.15f), edge, new Vector3(-1, 0, -0.1f), Vector3.back, Vector3.up),
+                    Samples(wing, 1500, (p, n) => n.z < 0.05f && Mathf.Abs(p.y) < 1.4f && p.x > -1.9f));
+            }
+        Check(holes.Count == 0, $"v1.13 coverage: no hull point bare inside the cover, Hex and Square, with and without RCC{string.Concat(holes.Select(h => "\n     " + h))}");
     }
 }

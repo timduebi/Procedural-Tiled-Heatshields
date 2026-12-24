@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 
 // Reads KSP .mu models (format as in KSP's PartReader) into meshes in model-root space.
@@ -46,6 +47,7 @@ public class MuModel
     public List<string> Textures = new List<string>(); // texture table (file names as stored)
     public List<(Xform world, Vector3 lo, Vector3 hi)> Airlocks = new List<(Xform, Vector3, Vector3)>(); // colliders tagged "Airlock", local bounds
     public HashSet<string> Animated = new HashSet<string>(); // names of transforms an animation clip moves (last path segment)
+    public HashSet<string> Turned = new HashSet<string>();   // of these the ones it turns
     public List<(string name, Xform world)> Transforms = new List<(string, Xform)>(); // every transform, model-root space
     public List<MuNode> Nodes = new List<MuNode>();       // same order as Transforms
     public List<MuClip> Clips = new List<MuClip>();
@@ -367,6 +369,8 @@ public class MuModel
                 var v = new float[keys];
                 for (int i = 0; i < keys; i++) { t[i] = br.ReadSingle(); v[i] = br.ReadSingle(); F(br, 2); br.ReadInt32(); }
                 clip.Curves.Add((curvePath, property, t, v));
+                if (keys > 0 && (property.StartsWith("m_LocalRotation") && v.Max() - v.Min() > 0.005f || property.StartsWith("localEulerAngles") && v.Max() - v.Min() > 0.5f))
+                    Turned.Add(curvePath.Substring(curvePath.LastIndexOf('/') + 1));
                 if (keys > 0) clip.Length = Math.Max(clip.Length, t[keys - 1]);
             }
             Clips.Add(clip);

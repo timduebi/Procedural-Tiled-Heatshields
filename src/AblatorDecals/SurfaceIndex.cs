@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace AblatorDecals
@@ -22,14 +23,16 @@ namespace AblatorDecals
         private readonly float[] faceArea;
         private readonly int[] tri, owners;
         private readonly float cell;
-        private readonly Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>();
+        private CellMap grid; // Grid()
         private readonly int[] seen;
         private readonly bool[] indexed;
+        private readonly Vector3 centre;
+        private readonly float radius;
         private int query;
 
         public float SmoothRadius { get; }
         public int TriangleCount { get; private set; }
-        public int CellCount => grid.Count; // index size (DESIGN-v8 B4)
+        public int CellCount => Grid().Cells; // index size (DESIGN-v8 B4)
         public int TriangleSlots => faceN.Length;
         public bool HasOwners { get; private set; } // more than one owner id among the indexed triangles
 
@@ -50,6 +53,8 @@ namespace AblatorDecals
             pos = positions;
             tri = triangles;
             owners = triangleOwners;
+            centre = center;
+            this.radius = radius;
             cell = cellSize;
             SmoothRadius = smoothRadius;
             int count = triangles.Length / 3;
@@ -57,8 +62,6 @@ namespace AblatorDecals
             faceArea = new float[count];
             seen = new int[count];
             indexed = new bool[count];
-
-            Vector3 rMin = center - Vector3.one * radius, rMax = center + Vector3.one * radius;
 
             for (int t = 0; t < count; t++)
             {
@@ -69,48 +72,74 @@ namespace AblatorDecals
                 faceN[t] = n / len;
                 faceArea[t] = len * 0.5f;
 
-                Vector3 lo = Vector3.Max(Vector3.Min(Vector3.Min(a, b), c), rMin);
-                Vector3 hi = Vector3.Min(Vector3.Max(Vector3.Max(a, b), c), rMax);
+                Box(t, out Vector3 lo, out Vector3 hi);
                 if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) continue;
-
-                Cell(lo, out int x0, out int y0, out int z0);
-                Cell(hi, out int x1, out int y1, out int z1);
-                for (int x = x0; x <= x1; x++)
-                for (int y = y0; y <= y1; y++)
-                for (int z = z0; z <= z1; z++)
-                {
-                    long key = Key(x, y, z);
-                    if (!grid.TryGetValue(key, out List<int> list)) grid[key] = list = new List<int>(4);
-                    list.Add(t);
-                }
 
                 TriangleCount++;
                 indexed[t] = true;
                 if (owners != null && owners[t] != owners[0]) HasOwners = true;
             }
-
-            maxWeight = Mathf.PI * smoothRadius * smoothRadius;
         }
 
-        private readonly float maxWeight;
+        // a triangle's bounds inside those of the sphere
+        private void Box(int t, out Vector3 lo, out Vector3 hi)
+        {
+            Vector3 a = pos[tri[3 * t]], b = pos[tri[3 * t + 1]], c = pos[tri[3 * t + 2]];
+            lo = Vector3.Max(Vector3.Min(Vector3.Min(a, b), c), centre - Vector3.one * radius);
+            hi = Vector3.Min(Vector3.Max(Vector3.Max(a, b), c), centre + Vector3.one * radius);
+        }
+
+        // The triangles by cells, made at the first query: the index of the whole hull usually gets none before SplitAtWrap makes the next.
+        private CellMap Grid()
+        {
+            if (grid != null) return grid;
+            CellMap g = null;
+            int n = 0;
+            for (int pass = 0; pass < 2; pass++) // counted first: the entries of a big tank take tens of MB, growing would double that
+            {
+                if (pass == 1) g = new CellMap(n);
+                for (int t = 0; t < indexed.Length; t++)
+                {
+                    if (!indexed[t]) continue;
+                    Box(t, out Vector3 lo, out Vector3 hi);
+                    Cell(lo, out int x0, out int y0, out int z0);
+                    Cell(hi, out int x1, out int y1, out int z1);
+                    if (pass == 0) n += (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+                    else
+                        for (int x = x0; x <= x1; x++)
+                        for (int y = y0; y <= y1; y++)
+                        for (int z = z0; z <= z1; z++)
+                            g.Add(Key(x, y, z), t);
+                }
+            }
+            return grid = g;
+        }
+
         private int[] buf = new int[256];
 
         // Normal at p averaged over the triangles within SmoothRadius, weighted by (capped) area and closeness.
         // Point based, so it behaves the same on coarse and fine meshes. Weighted by how much a triangle faces the same
         // way as the hit one: both flanks of a rib count, faces at right angles hardly (the hidden end caps of stacked
         // tanks would bend the normal at every joint and stop the flood there), the far side of a thin wing not at all.
-        private Vector3 SmoothAt(Vector3 p, int hitTriangle)
+        private Vector3 SmoothAt(Vector3 p, int hitTriangle) => SmoothAt(p, faceN[hitTriangle], SmoothRadius, 0.05f);
+
+        // Here and below Vector3.Dot and the like are written out: Mono calls the operators instead of inlining them, and the queries live
+        // on them. The casts keep every rounding where the operators have it (Mono computes in double in between): same result to the bit.
+
+        // the mean normal of the faces within r of p that face like refN (dot >= minFacing)
+        public Vector3 SmoothAt(Vector3 p, Vector3 refN, float r, float minFacing)
         {
-            Vector3 refN = faceN[hitTriangle], sum = Vector3.zero;
-            float r = SmoothRadius, r2 = r * r;
+            Vector3 sum = Vector3.zero;
+            float r2 = r * r, maxWeight = Mathf.PI * r2;
             int n = Gather(p - Vector3.one * r, p + Vector3.one * r);
             for (int i = 0; i < n; i++)
             {
                 int t = buf[i];
-                float facing = Vector3.Dot(faceN[t], refN);
-                if (facing < 0.05f) continue;
-                Vector3 a = pos[tri[3 * t]];
-                float dp = Vector3.Dot(p - a, faceN[t]); // plane distance: cheap reject
+                ref Vector3 fn = ref faceN[t];
+                float facing = (float)(fn.x * refN.x + fn.y * refN.y + fn.z * refN.z);
+                if (facing < minFacing) continue;
+                ref Vector3 a = ref pos[tri[3 * t]];
+                float dp = (float)((float)(p.x - a.x) * fn.x + (float)(p.y - a.y) * fn.y + (float)(p.z - a.z) * fn.z); // plane distance: cheap reject
                 if (dp * dp >= r2) continue;
                 Vector3 q = ClosestPointOnTriangle(p, a, pos[tri[3 * t + 1]], pos[tri[3 * t + 2]], out _, out _, out _);
                 float d2 = (q - p).sqrMagnitude;
@@ -131,8 +160,8 @@ namespace AblatorDecals
         // the angle deficit (2 pi - sum of corner angles, i.e. the Gaussian curvature) within radius adds up to minDeficit.
         // A sphere of radius r gives pi radius^2 / r^2. Also rims bent tighter than that (vertex normals within turnRadius
         // turning beyond acos(maxTurnCos)). Vertices welded by position (1 mm); rim vertices of an open mesh
-        // (small angle sum, normals all one way) don't count. accept(triangle corners) filters the result.
-        public List<ShellTri> CurvedShell(float radius, float minDeficit, float turnRadius, float maxTurnCos, Func<Vector3, Vector3, Vector3, bool> accept)
+        // (small angle sum, normals all one way) don't count. accept(triangle slot, its corners) filters the result.
+        public List<ShellTri> CurvedShell(float radius, float minDeficit, float turnRadius, float maxTurnCos, Func<int, Vector3, Vector3, Vector3, bool> accept)
         {
             var at = new Dictionary<long, int>();
             var p = new List<Vector3>();
@@ -209,7 +238,7 @@ namespace AblatorDecals
                 if (faceArea[t] <= 0) continue;
                 int i0 = corner[3 * t], i1 = corner[3 * t + 1], i2 = corner[3 * t + 2];
                 if (!curved[i0] && !curved[i1] && !curved[i2]) continue;
-                if (!accept(p[i0], p[i1], p[i2])) continue;
+                if (!accept(t, p[i0], p[i1], p[i2])) continue;
                 list.Add(new ShellTri { Index = t, Owner = owners != null ? owners[t] : 0, A = p[i0], B = p[i1], C = p[i2],
                     NA = norm[i0], NB = norm[i1], NC = norm[i2] });
                 foreach (long e in new[] { EdgeKey(i0, i1), EdgeKey(i1, i2), EdgeKey(i2, i0) })
@@ -232,13 +261,14 @@ namespace AblatorDecals
         // less than creaseDeg (vertices welded at 1 mm). A patch reaching past the limit by at most snapDeg is taken whole, one
         // starting past the limit minus snapDeg (and past half of it) is left whole (the nearer of the two wins): the cover ends exactly on the crease
         // (Mk3 chine) instead of a facet or two beside it. Any other patch is cut face by face where its normal crosses the limit.
-        public bool[] WrapMask(Vector3 n, float maxWrapDeg, float creaseDeg, float snapDeg)
+        public bool[] WrapMask(Vector3 n, float maxWrapDeg, float creaseDeg, float snapDeg, Vector3 axis = default)
         {
             int count = faceN.Length;
             var angle = new float[count];
+            n = Around(n, axis);
             for (int t = 0; t < count; t++)
-                angle[t] = faceArea[t] > 0 ? Mathf.Acos(Mathf.Clamp(Vector3.Dot(faceN[t], n), -1f, 1f)) * Mathf.Rad2Deg : 0;
-            int[] root = Patches(creaseDeg, false);
+                angle[t] = faceArea[t] > 0 ? Mathf.Acos(Mathf.Clamp(Vector3.Dot(Around(faceN[t], axis), n), -1f, 1f)) * Mathf.Rad2Deg : 0;
+            int[] root = Patches(creaseDeg, false, axis);
             int Find(int x) => root[x];
             var lo = new Dictionary<int, float>();
             var hi = new Dictionary<int, float>();
@@ -264,9 +294,110 @@ namespace AblatorDecals
             return mask;
         }
 
+        // 1.13: the way a face looks round the part's axis: on a cone the wrap limit runs straight to its tip, in line with the tank behind it.
+        // By the bare normal it wandered up (or down) with the slope and zigzagged over the last facets. A face that looks along the axis keeps its own.
+        private static Vector3 Around(Vector3 n, Vector3 axis)
+        {
+            Vector3 r = n - axis * Vector3.Dot(n, axis);
+            return r.sqrMagnitude > 0.04f * n.sqrMagnitude ? r.normalized : n.normalized;
+        }
+
+        // 1.13: WrapMask with a smooth limit. On a patch cut face by face the cover ended on whole hull triangles: long spikes where
+        // the two triangles of a mesh quad lie on either side of the limit (round nose cones), stairs of hull facets elsewhere.
+        // Here the limit is the line where the vertex normals (weighted by area and corner angle, so a flat wall keeps its own; not
+        // across creases, so a Mk2 chine stays the border) cross it, and the triangles on that line are split there. cut: slots of
+        // the patches it runs through or that were taken whole beyond it (their limit is final). Returns this when no triangle was split.
+        public SurfaceIndex SplitAtWrap(Vector3 n, float maxWrapDeg, float creaseDeg, float snapDeg, out bool[] mask, out bool[] cut, Vector3 axis = default)
+        {
+            n = Around(n, axis);
+            mask = WrapMask(n, maxWrapDeg, creaseDeg, snapDeg, axis);
+            cut = new bool[mask.Length];
+            int count = faceN.Length;
+            int[] root = Patches(creaseDeg, false, axis);
+            Vector3[] around = Array.ConvertAll(faceN, q => Around(q, axis));
+            float cosWrap = Mathf.Cos(maxWrapDeg * Mathf.Deg2Rad);
+            var state = new Dictionary<int, int>(); // per patch, bits: 1 some faces in, 2 some out, 4 some in beyond the limit (taken whole)
+            for (int t = 0; t < count; t++)
+                if (indexed[t]) state[root[t]] = (state.TryGetValue(root[t], out int st) ? st : 0) | (!mask[t] ? 2 : Vector3.Dot(around[t], n) < cosWrap ? 5 : 1);
+            for (int t = 0; t < count; t++) cut[t] = indexed[t] && state[root[t]] >= 3;
+            var at = new Dictionary<(int, long), List<(int t, float w)>>();
+            float cosCrease = Mathf.Cos(creaseDeg * Mathf.Deg2Rad);
+            (int, long) Vertex(int t, int k)
+            {
+                Vector3 p = pos[tri[3 * t + k]];
+                return (root[t], Key(Mathf.RoundToInt(p.x * 1000), Mathf.RoundToInt(p.y * 1000), Mathf.RoundToInt(p.z * 1000)));
+            }
+            for (int t = 0; t < count; t++)
+            {
+                if (!indexed[t] || state[root[t]] != 3) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector3 a = pos[tri[3 * t + k]], b = pos[tri[3 * t + (k + 1) % 3]], c = pos[tri[3 * t + (k + 2) % 3]];
+                    var key = Vertex(t, k);
+                    if (!at.TryGetValue(key, out var list)) at[key] = list = new List<(int, float)>(6);
+                    list.Add((t, faceArea[t] * Vector3.Angle(b - a, c - a)));
+                }
+            }
+            if (at.Count == 0) return this;
+            List<Vector3> newPos = null;
+            var newTri = new List<int>(tri);
+            var newOwner = owners != null ? new List<int>(owners) : null;
+            var newMask = new List<bool>(mask);
+            var newCut = new List<bool>(cut);
+            var over = new float[3];
+            var side = new[] { new List<Vector3>(4), new List<Vector3>(4) }; // the triangle's part within the limit, the part beyond
+            void Add(List<Vector3> poly, Vector3 q) { if (!poly.Exists(o => (o - q).sqrMagnitude < 1e-8f)) poly.Add(q); }
+            for (int t = 0; t < count; t++)
+            {
+                if (!indexed[t] || state[root[t]] != 3) continue;
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector3 sum = Vector3.zero;
+                    foreach (var (o, w) in at[Vertex(t, k)]) if (Vector3.Dot(around[o], around[t]) >= cosCrease) sum += around[o] * w;
+                    over[k] = Vector3.Angle(sum, n) - maxWrapDeg;
+                }
+                side[0].Clear(); side[1].Clear();
+                for (int k = 0; k < 3; k++)
+                {
+                    int k1 = (k + 1) % 3;
+                    Vector3 a = pos[tri[3 * t + k]], b = pos[tri[3 * t + k1]];
+                    Add(side[over[k] <= 0 ? 0 : 1], a);
+                    if (over[k] <= 0 == over[k1] <= 0) continue;
+                    float f = over[k] / (over[k] - over[k1]), eps = Math.Min(0.1f, 0.01f / (b - a).magnitude);
+                    // no slivers: a crossing within 1 cm of a corner (a tenth of a short edge: the narrow facets near a tip, spikes again)
+                    // is that corner; both triangles at the edge see it alike
+                    Vector3 q = f < eps ? a : 1 - f < eps ? b : a + (b - a) * f;
+                    Add(side[0], q); Add(side[1], q);
+                }
+                bool whole = side[0].Count < 3 || side[1].Count < 3;
+                newMask[t] = side[0].Count >= 3;
+                if (whole) continue;
+                if (newPos == null) newPos = new List<Vector3>(pos);
+                bool first = true;
+                for (int i = 0; i < 2; i++)
+                    for (int j = 1; j + 1 < side[i].Count; j++, first = false)
+                    {
+                        int v = newPos.Count, slot = t;
+                        newPos.Add(side[i][0]); newPos.Add(side[i][j]); newPos.Add(side[i][j + 1]);
+                        if (first) { newTri[3 * t] = v; newTri[3 * t + 1] = v + 1; newTri[3 * t + 2] = v + 2; }
+                        else
+                        {
+                            slot = newMask.Count;
+                            newTri.Add(v); newTri.Add(v + 1); newTri.Add(v + 2);
+                            newOwner?.Add(owners[t]);
+                            newMask.Add(false); newCut.Add(true);
+                        }
+                        newMask[slot] = i == 0;
+                    }
+            }
+            mask = newMask.ToArray();
+            cut = newCut.ToArray();
+            return newPos == null ? this : new SurfaceIndex(newPos.ToArray(), newTri.ToArray(), centre, radius, cell, SmoothRadius, newOwner?.ToArray());
+        }
+
         // Face pieces: per triangle slot the id of its patch (the smallest slot in it), triangles joined across edges bent less
-        // than creaseDeg (vertices welded at 1 mm), with byOwner only of the same owner. Unindexed slots are their own patch.
-        public int[] Patches(float creaseDeg, bool byOwner)
+        // than creaseDeg (vertices welded at 1 mm; with an axis: round it), with byOwner only of the same owner. Unindexed slots are their own patch.
+        public int[] Patches(float creaseDeg, bool byOwner, Vector3 axis = default)
         {
             int count = faceN.Length;
             var parent = new int[count];
@@ -289,7 +420,7 @@ namespace AblatorDecals
                 foreach (long e in new[] { EdgeKey(a, b), EdgeKey(b, c), EdgeKey(c, a) })
                 {
                     if (!edges.TryGetValue(e, out int o)) { edges[e] = t; continue; }
-                    if (Vector3.Dot(faceN[o], faceN[t]) >= cosCrease && (!byOwner || owners == null || owners[o] == owners[t])) Join(o, t);
+                    if (Vector3.Dot(Around(faceN[o], axis), Around(faceN[t], axis)) >= cosCrease && (!byOwner || owners == null || owners[o] == owners[t])) Join(o, t);
                 }
             }
             for (int t = 0; t < count; t++) parent[t] = Find(t);
@@ -343,39 +474,40 @@ namespace AblatorDecals
             var sliceY = new float[ny];
             for (int i = 0; i < ny; i++) sliceY[i] = s0 + i * ds;
             var secMax = new float[ny, sectors];
-            void Sample(int i, Vector3 p)
+            void Sample(float[,] max, int i, Vector3 p)
             {
                 Vector3 d = p - center;
                 float x = Vector3.Dot(d, e1), z = Vector3.Dot(d, e2), r = Mathf.Sqrt(x * x + z * z);
                 if (r < 1e-6f) return;
                 int sec = Math.Min(sectors - 1, Math.Max(0, (int)((Math.Atan2(z, x) + Math.PI) / (2 * Math.PI) * sectors)));
-                secMax[i, sec] = Math.Max(secMax[i, sec], r);
+                max[i, sec] = Math.Max(max[i, sec], r);
             }
             var corner = new Vector3[3];
             var cy = new float[3];
+            void Cut(float[,] max, int i, float y) // the triangle in corner / cy at height y
+            {
+                Vector3 p0 = default, p1 = default;
+                int found = 0;
+                for (int k = 0; k < 3 && found < 2; k++)
+                {
+                    int k2 = (k + 1) % 3;
+                    float ya = cy[k], yb = cy[k2];
+                    if ((ya - y) * (yb - y) > 0 || ya == yb) continue;
+                    Vector3 q = Vector3.Lerp(corner[k], corner[k2], (y - ya) / (yb - ya));
+                    if (found == 0) p0 = q; else p1 = q;
+                    found++;
+                }
+                if (found == 0) return;
+                if (found == 1) p1 = p0;
+                Sample(max, i, p0); Sample(max, i, 0.5f * (p0 + p1)); Sample(max, i, p1);
+            }
+            void Load(int t) { for (int k = 0; k < 3; k++) { corner[k] = pos[tri[3 * t + k]]; cy[k] = Y(corner[k]); } }
             foreach (int t in side)
             {
-                for (int k = 0; k < 3; k++) { corner[k] = pos[tri[3 * t + k]]; cy[k] = Y(corner[k]); }
+                Load(t);
                 float lo = Math.Min(cy[0], Math.Min(cy[1], cy[2])), hi = Math.Max(cy[0], Math.Max(cy[1], cy[2]));
                 int i0 = Math.Max(0, Mathf.CeilToInt((lo - s0) / ds)), i1 = Math.Min(ny - 1, Mathf.FloorToInt((hi - s0) / ds));
-                for (int i = i0; i <= i1; i++)
-                {
-                    float y = sliceY[i];
-                    Vector3 p0 = default, p1 = default;
-                    int found = 0;
-                    for (int k = 0; k < 3 && found < 2; k++)
-                    {
-                        int k2 = (k + 1) % 3;
-                        float ya = cy[k], yb = cy[k2];
-                        if ((ya - y) * (yb - y) > 0 || ya == yb) continue;
-                        Vector3 q = Vector3.Lerp(corner[k], corner[k2], (y - ya) / (yb - ya));
-                        if (found == 0) p0 = q; else p1 = q;
-                        found++;
-                    }
-                    if (found == 0) continue;
-                    if (found == 1) p1 = p0;
-                    Sample(i, p0); Sample(i, 0.5f * (p0 + p1)); Sample(i, p1);
-                }
+                for (int i = i0; i <= i1; i++) Cut(secMax, i, sliceY[i]);
             }
 
             // per slice: radius quantiles over the populated sectors (>= 24 of 36 for a usable slice)
@@ -406,14 +538,37 @@ namespace AblatorDecals
             if (populatedSlices < 0.70f * ny) return null;
             // Mk3-like flat bellies run the whole length; a round part has some strictly round slices (ends, rings)
             if (!force && (roundSlices < 0.70f * populatedSlices || strictSlices < Math.Max(1, 0.15f * populatedSlices))) return null;
-            // gaps: linear between populated neighbours, the nearest one at the ends
+            // 1.13: the skin ends where the wall ends. Pumps above an engine shroud, brackets below an engine plate or the bells under a
+            // booster are no wall: it ran on round them as a collar in the air. End found to 5 mm between the last wall slice and the next.
+            float WallEnd(float wall, float none)
+            {
+                for (int step = 0; step < 4; step++)
+                {
+                    float y = 0.5f * (wall + none);
+                    var one = new float[1, sectors];
+                    foreach (int t in side) { Load(t); Cut(one, 0, y); }
+                    int filled = 0;
+                    foreach (float r in one) if (r > 0) filled++;
+                    if (filled < 24) none = y; else wall = y;
+                }
+                return wall;
+            }
+            int first = Array.IndexOf(populated, true), last = Array.LastIndexOf(populated, true);
+            if (first > 0) yMin = WallEnd(sliceY[first], sliceY[first - 1]);
+            if (last < ny - 1) yMax = WallEnd(sliceY[last], sliceY[last + 1]);
+            if (yMax - yMin < 0.10f || last - first < 3) return null;
+            ny = last - first + 1;
+            sliceY = sliceY.Skip(first).Take(ny).ToArray();
+            rawR = rawR.Skip(first).Take(ny).ToArray();
+            populated = populated.Skip(first).Take(ny).ToArray();
+            // gaps: linear between populated neighbours
             for (int i = 0; i < ny; i++)
             {
                 if (populated[i]) continue;
                 int a = i - 1, b = i + 1;
-                while (a >= 0 && !populated[a]) a--;
-                while (b < ny && !populated[b]) b++;
-                rawR[i] = a < 0 ? rawR[b] : b >= ny ? rawR[a] : Mathf.Lerp(rawR[a], rawR[b], (float)(i - a) / (b - a));
+                while (!populated[a]) a--;
+                while (!populated[b]) b++;
+                rawR[i] = Mathf.Lerp(rawR[a], rawR[b], (float)(i - a) / (b - a));
             }
             // 1.10: end flanges / bumper rings (ReStock crewCabin, Large_Crewed_Lab: 1.25 m wall, 1.32 m rings in the outer ~10 cm)
             // would flare the envelope like a trumpet: in the outer 15 cm collar the radius follows the wall's trend from just inside
@@ -508,7 +663,9 @@ namespace AblatorDecals
                 // 1.10: the clamped end flange itself (bumper / handrail ring) gets no protrusion skin either
                 if ((clampLo && ym < yMin + EndCollar) || (clampHi && ym > yMax - EndCollar)) continue;
                 float ex = Math.Max(R(a) - Env(Y(a)), Math.Max(R(b) - Env(Y(b)), R(c) - Env(Y(c))));
-                if (ex > 0.015f && R(m) - Env(Y(m)) > 0.008f)
+                // 1.13: by its highest corner alone: the lower halves of a bracket's side faces have their centre inside the envelope
+                // and stayed bare (white corners beside the skin)
+                if (ex > 0.015f)
                 {
                     int p0 = protPos.Count;
                     protPos.Add(a); protPos.Add(b); protPos.Add(c);
@@ -562,7 +719,8 @@ namespace AblatorDecals
         public Vector3 Smooth(SurfaceHit h) => SmoothAt(h.P, h.Triangle);
 
         // Closest surface point within radius of q, ignoring triangles facing away from refNormal by more than acos(minDot).
-        public bool Closest(Vector3 q, float radius, Vector3 refNormal, float minDot, out SurfaceHit hit)
+        // skip: one triangle slot left out; smooth = false leaves N = FaceN (no smoothing query, for pure presence probes).
+        public bool Closest(Vector3 q, float radius, Vector3 refNormal, float minDot, out SurfaceHit hit, bool smooth = true, int skip = -1)
         {
             SurfaceHit best = default;
             float bestD = radius * radius;
@@ -571,7 +729,8 @@ namespace AblatorDecals
             for (int i = 0; i < n; i++)
             {
                 int t = buf[i];
-                if (Vector3.Dot(faceN[t], refNormal) < minDot) continue;
+                ref Vector3 fn = ref faceN[t];
+                if (t == skip || (float)(fn.x * refNormal.x + fn.y * refNormal.y + fn.z * refNormal.z) < minDot) continue;
                 Vector3 p = ClosestPointOnTriangle(q, pos[tri[3 * t]], pos[tri[3 * t + 1]], pos[tri[3 * t + 2]], out _, out _, out _);
                 float d = (p - q).sqrMagnitude;
                 if (d > bestD) continue;
@@ -579,7 +738,7 @@ namespace AblatorDecals
                 bestT = t;
                 best.P = p;
             }
-            if (bestT >= 0) Finish(ref best, bestT, true);
+            if (bestT >= 0) Finish(ref best, bestT, smooth);
             hit = best;
             return bestT >= 0;
         }
@@ -602,6 +761,7 @@ namespace AblatorDecals
             // long rays (overlay: across a cargo bay) in pieces of 4 cells, nearest first: the box around a long diagonal ray
             // holds far too many cells. The first piece with a hit inside it has the nearest hit.
             float piece = Math.Max(4 * cell, 1e-3f);
+            Vector3 back = -dir;
             for (float t0 = 0; t0 < maxDist && bestT < 0; t0 += piece)
             {
                 float t1 = Math.Min(maxDist, t0 + piece);
@@ -610,7 +770,8 @@ namespace AblatorDecals
                 for (int i = 0; i < n; i++)
                 {
                     int t = buf[i];
-                    if (Vector3.Dot(faceN[t], -dir) < minDot) continue;
+                    ref Vector3 fn = ref faceN[t];
+                    if ((float)(fn.x * back.x + fn.y * back.y + fn.z * back.z) < minDot) continue;
                     if (!RayTriangle(origin, dir, pos[tri[3 * t]], pos[tri[3 * t + 1]], pos[tri[3 * t + 2]], out float rt, out _, out _)) continue;
                     if (rt > bestDist || rt > t1 + 1e-5f) continue; // beyond this piece: found again (or nearer) in a later one
                     bestDist = rt;
@@ -628,16 +789,17 @@ namespace AblatorDecals
         {
             query++;
             int n = 0;
+            CellMap grid = Grid();
+            CellMap.Entry[] entries = grid.Entries;
             Cell(lo, out int x0, out int y0, out int z0);
             Cell(hi, out int x1, out int y1, out int z1);
             for (int x = x0; x <= x1; x++)
             for (int y = y0; y <= y1; y++)
             for (int z = z0; z <= z1; z++)
             {
-                if (!grid.TryGetValue(Key(x, y, z), out List<int> list)) continue;
-                for (int i = 0; i < list.Count; i++)
+                for (int e = grid.First(Key(x, y, z)); e != 0; e = entries[e].Next)
                 {
-                    int t = list[i];
+                    int t = entries[e].Value;
                     if (seen[t] == query) continue;
                     seen[t] = query;
                     if (n == buf.Length) Array.Resize(ref buf, n * 2);
@@ -654,36 +816,81 @@ namespace AblatorDecals
             z = Mathf.FloorToInt(p.z / cell);
         }
 
-        private static long Key(int x, int y, int z) =>
-            ((long)(x & 0x1FFFFF) << 42) | ((long)(y & 0x1FFFFF) << 21) | (uint)(z & 0x1FFFFF);
+        private static long Key(int x, int y, int z) => CellMap.Key(x, y, z);
+
+        // 1.12.3: an object on the hull side turned away from the decal (airbrake on a wing's top while the belly is covered) stays
+        // bare: the cover a few cm away through a thin wing "reached" it, and its 150 deg skin put tile scraps on its rim and nose.
+        // The side is the normal of the hull face nearest the attach node, within 25 cm of it. All in the object's space: n = decal
+        // normal, at = attach node.
+        // 1.13: a flap on the trailing edge is no such object, though its node may lie nearest the upper bevel: it reaches as far to
+        // the decal side as away from it, and no hull is in front of it there. One rule for module and preview.
+        public static bool OnFarSide(Vector3[] pos, int[] tri, int[] owner, bool[] obstacle, Vector3 at, Vector3 n)
+        {
+            float best = 0.25f * 0.25f, near = 0, far = 0;
+            Vector3 attachOut = Vector3.zero;
+            for (int k = 0; k < owner.Length; k++)
+            {
+                Vector3 a = pos[tri[3 * k]], b = pos[tri[3 * k + 1]], c = pos[tri[3 * k + 2]];
+                if (!obstacle[owner[k]])
+                {
+                    float da = Vector3.Dot(a - at, n), db = Vector3.Dot(b - at, n), dc = Vector3.Dot(c - at, n);
+                    near = Mathf.Max(near, Mathf.Max(da, Mathf.Max(db, dc)));
+                    far = Mathf.Max(far, -Mathf.Min(da, Mathf.Min(db, dc)));
+                    continue;
+                }
+                float d2 = (ClosestPointOnTriangle(at, a, b, c, out _, out _, out _) - at).sqrMagnitude;
+                Vector3 fn = Vector3.Cross(b - a, c - a);
+                if (d2 < best && fn.sqrMagnitude > 1e-12f) { best = d2; attachOut = fn.normalized; }
+            }
+            if (Vector3.Dot(attachOut, n) >= -0.3f) return false;
+            if (near < 0.5f * far) return true;
+            float seen = 0, hidden = 0;
+            for (int k = 0; k < owner.Length; k++)
+            {
+                if (obstacle[owner[k]]) continue;
+                Vector3 a = pos[tri[3 * k]], b = pos[tri[3 * k + 1]], c = pos[tri[3 * k + 2]];
+                float area = Vector3.Dot(Vector3.Cross(b - a, c - a), n);
+                if (area <= 0) continue;
+                bool hit = false;
+                for (int h = 0; h < owner.Length && !hit; h++)
+                    hit = obstacle[owner[h]] && RayTriangle((a + b + c) / 3, n, pos[tri[3 * h]], pos[tri[3 * h + 1]], pos[tri[3 * h + 2]], out float t, out _, out _) && t > 0;
+                if (hit) hidden += area; else seen += area;
+            }
+            return hidden > seen;
+        }
 
         // Möller-Trumbore; u, v are the barycentric weights of b and c.
-        private static bool RayTriangle(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t, out float u, out float v)
+        public static bool RayTriangle(in Vector3 o, in Vector3 d, in Vector3 a, in Vector3 b, in Vector3 c, out float t, out float u, out float v)
         {
             t = u = v = 0;
-            Vector3 e1 = b - a, e2 = c - a, p = Vector3.Cross(d, e2);
-            float det = Vector3.Dot(e1, p);
-            if (Mathf.Abs(det) < 1e-12f) return false;
+            float e1x = (float)(b.x - a.x), e1y = (float)(b.y - a.y), e1z = (float)(b.z - a.z);
+            float e2x = (float)(c.x - a.x), e2y = (float)(c.y - a.y), e2z = (float)(c.z - a.z);
+            float px = (float)(d.y * e2z - d.z * e2y), py = (float)(d.z * e2x - d.x * e2z), pz = (float)(d.x * e2y - d.y * e2x); // d x e2
+            float det = (float)(e1x * px + e1y * py + e1z * pz);
+            if (det < 1e-12f && det > -1e-12f) return false;
             float inv = 1 / det;
-            Vector3 s = o - a;
-            u = Vector3.Dot(s, p) * inv;
+            float sx = (float)(o.x - a.x), sy = (float)(o.y - a.y), sz = (float)(o.z - a.z);
+            u = (float)(sx * px + sy * py + sz * pz) * inv;
             if (u < 0 || u > 1) return false;
-            Vector3 q = Vector3.Cross(s, e1);
-            v = Vector3.Dot(d, q) * inv;
+            float qx = (float)(sy * e1z - sz * e1y), qy = (float)(sz * e1x - sx * e1z), qz = (float)(sx * e1y - sy * e1x); // s x e1
+            v = (float)(d.x * qx + d.y * qy + d.z * qz) * inv;
             if (v < 0 || u + v > 1) return false;
-            t = Vector3.Dot(e2, q) * inv;
+            t = (float)(e2x * qx + e2y * qy + e2z * qz) * inv;
             return t >= 0;
         }
 
         // Ericson, Real-Time Collision Detection 5.1.5; u, v, w are the barycentric weights of a, b, c.
-        public static Vector3 ClosestPointOnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c, out float u, out float v, out float w)
+        public static Vector3 ClosestPointOnTriangle(in Vector3 p, in Vector3 a, in Vector3 b, in Vector3 c, out float u, out float v, out float w)
         {
-            Vector3 ab = b - a, ac = c - a, ap = p - a;
-            float d1 = Vector3.Dot(ab, ap), d2 = Vector3.Dot(ac, ap);
+            Vector3 ab, ac, q;
+            ab.x = (float)(b.x - a.x); ab.y = (float)(b.y - a.y); ab.z = (float)(b.z - a.z);
+            ac.x = (float)(c.x - a.x); ac.y = (float)(c.y - a.y); ac.z = (float)(c.z - a.z);
+            q.x = (float)(p.x - a.x); q.y = (float)(p.y - a.y); q.z = (float)(p.z - a.z);
+            float d1 = (float)(ab.x * q.x + ab.y * q.y + ab.z * q.z), d2 = (float)(ac.x * q.x + ac.y * q.y + ac.z * q.z);
             if (d1 <= 0 && d2 <= 0) { u = 1; v = 0; w = 0; return a; }
 
-            Vector3 bp = p - b;
-            float d3 = Vector3.Dot(ab, bp), d4 = Vector3.Dot(ac, bp);
+            q.x = (float)(p.x - b.x); q.y = (float)(p.y - b.y); q.z = (float)(p.z - b.z);
+            float d3 = (float)(ab.x * q.x + ab.y * q.y + ab.z * q.z), d4 = (float)(ac.x * q.x + ac.y * q.y + ac.z * q.z);
             if (d3 >= 0 && d4 <= d3) { u = 0; v = 1; w = 0; return b; }
 
             float vc = d1 * d4 - d3 * d2;
@@ -694,8 +901,8 @@ namespace AblatorDecals
                 return a + ab * t;
             }
 
-            Vector3 cp = p - c;
-            float d5 = Vector3.Dot(ab, cp), d6 = Vector3.Dot(ac, cp);
+            q.x = (float)(p.x - c.x); q.y = (float)(p.y - c.y); q.z = (float)(p.z - c.z);
+            float d5 = (float)(ab.x * q.x + ab.y * q.y + ab.z * q.z), d6 = (float)(ac.x * q.x + ac.y * q.y + ac.z * q.z);
             if (d6 >= 0 && d5 <= d6) { u = 0; v = 0; w = 1; return c; }
 
             float vb = d5 * d2 - d1 * d6;

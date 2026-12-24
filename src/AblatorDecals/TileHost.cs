@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -27,6 +28,9 @@ namespace AblatorDecals
     public class TileHost
     {
         private static readonly Color Dark = Color.clear; // no glow: premultiplied black (see ModuleAblativeDecal.GlowColor)
+        // 1.13: KSP's own tag for renderers that its drag cube camera skips. In flight the tiles hang on the covered part, and parts
+        // with procedural drag cubes (fairings, Procedural Parts, TweakScale) are photographed again there, tiles included
+        private const string DragHidden = "Drag_Hidden";
 
         public readonly Part TargetPart;
         public GameObject Go { get; private set; }
@@ -35,14 +39,17 @@ namespace AblatorDecals
         public bool Alive => Go != null && Renderer != null && Mesh != null;
         public MeshRenderer Renderer { get; private set; }
         public Mesh Mesh { get; private set; }
-        public Material[] Materials { get; private set; } = new Material[0]; // bins..., joint, back
+        public Material[] Materials { get; private set; } = new Material[0]; // bins..., joint, back, carbonBins..., glow (while hot)
         public int BinCount { get; private set; }
+        public int CarbonBinCount { get; private set; }
 
         // decal space data, for thermal and glow
         public Vector3[] BinNormals = new Vector3[0];
         public float[] BinAreas = new float[0];
+        public Vector3[] CarbonBinNormals = new Vector3[0];
+        public float[] CarbonBinAreas = new float[0];
         public Vector3[] TileAreaVectors = new Vector3[0];
-        public Color[] GlowSet = new Color[0];   // colour last written to the bin material
+        public Color[] CarbonGlowSet = new Color[0]; // colour last written to the carbon bin material
 
         // host space <-> decal space at build time (a flap host: decal space with the flap in neutral position)
         private Matrix4x4 hostToDecal = Matrix4x4.identity, decalToHostMat = Matrix4x4.identity;
@@ -71,32 +78,30 @@ namespace AblatorDecals
             return w.sqrMagnitude > 1e-12f ? w.normalized : Vector3.zero;
         }
 
+        public Vector3 WorldCarbonBinNormal(int bin)
+        {
+            if (Go == null || bin < 0 || bin >= CarbonBinNormals.Length) return Vector3.zero;
+            Vector3 local = decalToHostMat.MultiplyVector(CarbonBinNormals[bin]);
+            Vector3 w = Go.transform.TransformDirection(local);
+            return w.sqrMagnitude > 1e-12f ? w.normalized : Vector3.zero;
+        }
+
         public TileHost(PartModule owner, Part targetPart, Transform parent, int layer, string name)
         {
             TargetPart = targetPart;
-            Go = new GameObject(name) { layer = layer };
+            Go = new GameObject(name) { layer = layer, tag = DragHidden };
             Go.transform.SetParent(parent, false);
             Go.AddComponent<AblativeDecalTilesMarker>().SetOwner(owner);
             Go.AddComponent<MeshFilter>();
             Renderer = Go.AddComponent<MeshRenderer>();
-            Renderer.shadowCastingMode = ShadowCastingMode.On;
+            // 1.13: the hull under the tiles casts the same shadow; the tiles' own one cost 1 ms per frame on a shuttle
+            Renderer.shadowCastingMode = ShadowCastingMode.Off;
             Renderer.receiveShadows = true;
         }
 
-        // Fills the mesh (vertices go from decal space to this host's space) and makes fresh materials from the templates.
-        public void Apply(PartTiles t, Matrix4x4 decalToHost, Material tile, Material joint, Material back)
+        // The tiles as a mesh, vertices taken from decal space to the host's.
+        public static Mesh MakeMesh(PartTiles t, Matrix4x4 decalToHost)
         {
-            if (Go == null) return;
-            hasSpecColor = tile.HasProperty("_SpecColor");
-            baseSpecColor = hasSpecColor ? tile.GetColor("_SpecColor") : Color.gray;
-            int bins = t.BinTriangles.Length;
-            BinCount = bins;
-            BinNormals = t.BinNormals;
-            BinAreas = t.BinAreas;
-            TileAreaVectors = t.TileAreaVectors;
-            decalToHostMat = decalToHost;
-            hostToDecal = decalToHost.inverse;
-
             int n = t.Vertices.Length;
             var verts = new Vector3[n];
             var norms = new Vector3[n];
@@ -105,45 +110,93 @@ namespace AblatorDecals
                 verts[i] = decalToHost.MultiplyPoint3x4(t.Vertices[i]);
                 norms[i] = decalToHost.MultiplyVector(t.Normals[i]).normalized;
             }
+            int bins = t.BinTriangles.Length, cBins = t.CarbonBinTriangles != null ? t.CarbonBinTriangles.Length : 0;
+            var m = new Mesh { name = "AblativeDecalTiles", indexFormat = n > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            m.vertices = verts;
+            m.normals = norms;
+            m.uv = t.Uvs;
+            m.subMeshCount = bins + 2 + cBins + (t.GlowNormals != null ? 1 : 0);
+            for (int i = 0; i < bins; i++) m.SetTriangles(t.BinTriangles[i], i);
+            m.SetTriangles(t.JointTriangles, bins);
+            m.SetTriangles(t.BackTriangles, bins + 1);
+            for (int i = 0; i < cBins; i++) m.SetTriangles(t.CarbonBinTriangles[i], bins + 2 + i);
+            // not drawn as long as it has no material (SetTileGlow)
+            if (t.GlowNormals != null) m.SetTriangles(t.BinTriangles.SelectMany(b => b).Concat(t.JointTriangles).ToArray(), bins + 2 + cBins);
+            m.RecalculateBounds();
+            m.RecalculateTangents(); // 1.11: required for PBR tangent-space normal maps (_BumpMap)
+            return m;
+        }
 
-            if (Mesh == null)
-            {
-                Mesh = new Mesh { name = "AblativeDecalTiles" };
-                Go.GetComponent<MeshFilter>().sharedMesh = Mesh;
-            }
-            Mesh.Clear();
-            Mesh.indexFormat = n > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
-            Mesh.vertices = verts;
-            Mesh.normals = norms;
-            Mesh.uv = t.Uvs;
-            Mesh.subMeshCount = bins + 2;
-            for (int i = 0; i < bins; i++) Mesh.SetTriangles(t.BinTriangles[i], i);
-            Mesh.SetTriangles(t.JointTriangles, bins);
-            Mesh.SetTriangles(t.BackTriangles, bins + 1);
-            Mesh.RecalculateBounds();
-            Mesh.RecalculateTangents(); // 1.11: required for PBR tangent-space normal maps (_BumpMap)
+        // Takes the mesh (made ahead by MakeMesh, else here) and makes fresh materials from the templates.
+        public void Apply(PartTiles t, Matrix4x4 decalToHost, Material tile, Material joint, Material back, Material carbon = null,
+            Material classic = null, bool carbonClassic = false, Mesh ready = null)
+        {
+            if (Go == null) return;
+            hasSpecColor = tile.HasProperty("_SpecColor");
+            baseSpecColor = hasSpecColor ? tile.GetColor("_SpecColor") : Color.gray;
+            int bins = t.BinTriangles.Length;
+            int cBins = t.CarbonBinTriangles != null ? t.CarbonBinTriangles.Length : 0;
+            BinCount = bins;
+            CarbonBinCount = cBins;
+            BinNormals = t.BinNormals;
+            BinAreas = t.BinAreas;
+            CarbonBinNormals = t.CarbonBinNormals ?? new Vector3[0];
+            CarbonBinAreas = t.CarbonBinAreas ?? new float[0];
+            TileAreaVectors = t.TileAreaVectors;
+            decalToHostMat = decalToHost;
+            hostToDecal = decalToHost.inverse;
+
+            if (Mesh != null) Object.Destroy(Mesh);
+            Mesh = ready != null ? ready : MakeMesh(t, decalToHost);
+            Go.GetComponent<MeshFilter>().sharedMesh = Mesh;
 
             DestroyMaterials();
-            Materials = new Material[bins + 2];
+            Materials = new Material[bins + 2 + cBins];
             for (int i = 0; i < bins; i++) Materials[i] = new Material(tile) { name = "AblativeDecalTile" + i };
             Materials[bins] = new Material(joint) { name = "AblativeDecalJoint" };
             Materials[bins + 1] = new Material(back) { name = "AblativeDecalBack" };
+            CarbonClassic = carbonClassic && classic != null;
+            Material cSrc = CarbonClassic ? classic : carbon != null ? carbon : tile;
+            for (int i = 0; i < cBins; i++) Materials[bins + 2 + i] = new Material(cSrc) { name = (CarbonClassic ? "AblativeDecalClassic" : "AblativeDecalCarbon") + i };
             Renderer.sharedMaterials = Materials;
 
-            glowPropId = bins > 0 ? GlowProperty(Materials[0]) : 0;
-            emissiveTexProp = bins > 0 ? EmissiveTexProperty(Materials[0]) : 0;
-            metalTexProp = bins > 0 ? MetalTexProperty(Materials[0]) : 0;
-            hasBump = bins > 0 && Materials[0].HasProperty(BumpMapID);
-            hasMetal = bins > 0 && Materials[0].HasProperty(MetalID);
-            hasSmoothness = bins > 0 && Materials[0].HasProperty(SmoothnessID);
-            hasGlossMapScale = bins > 0 && Materials[0].HasProperty(GlossMapScaleID);
+            Material refMat = bins > 0 ? Materials[0] : cBins > 0 ? Materials[bins + 2] : null;
+            glowPropId = refMat != null ? GlowProperty(refMat) : 0;
+            emissiveTexProp = refMat != null ? EmissiveTexProperty(refMat) : 0;
+            metalTexProp = refMat != null ? MetalTexProperty(refMat) : 0;
+            hasBump = refMat != null && refMat.HasProperty(BumpMapID);
+            hasMetal = refMat != null && refMat.HasProperty(MetalID);
+            hasSmoothness = refMat != null && refMat.HasProperty(SmoothnessID);
+            hasGlossMapScale = refMat != null && refMat.HasProperty(GlossMapScaleID);
 
-            GlowSet = new Color[bins];
-            for (int i = 0; i < bins; i++) SetBinGlow(i, Dark);
-            JointSet = Color.black;
+            glowNormals = bins > 0 ? t.GlowNormals : null;
+            glowFlow = Vector3.zero;
+            CarbonGlowSet = new Color[cBins];
+            for (int i = 0; i < cBins; i++) SetCarbonBinGlow(i, Dark);
             streakDirty = true; // 1.10: the streak overlay follows the new tiles on its next EnsureStreaks
             streakAlpha = new float[bins];
             crossAlpha = new float[bins];
+        }
+
+        // 1.12.2: the carbon submeshes use the classic (plain ceramic) material instead of RCC
+        public bool CarbonClassic { get; private set; }
+
+        // Mk1/Mk2 Shuttle RCC <-> Classic: same mesh, carbon submesh materials swapped in one sharedMaterials write (no rebuild, no flicker)
+        public void SetCarbonStyle(bool classic, Material carbon, Material classicMat)
+        {
+            Material src = classic ? classicMat : carbon;
+            if (Go == null || Renderer == null || src == null || CarbonClassic == classic) return;
+            CarbonClassic = classic;
+            for (int i = 0; i < CarbonBinCount; i++)
+            {
+                int idx = BinCount + 2 + i;
+                if (idx >= Materials.Length) break;
+                Material old = Materials[idx];
+                Materials[idx] = new Material(src) { name = (classic ? "AblativeDecalClassic" : "AblativeDecalCarbon") + i };
+                if (glowPropId != 0 && i < CarbonGlowSet.Length) Materials[idx].SetColor(glowPropId, CarbonGlowSet[i]);
+                if (old != null) Object.Destroy(old);
+            }
+            Renderer.sharedMaterials = Materials;
         }
 
         // editor: exact (non-convex) collider on the tile mesh for clicks and surface attach; off (removed) on gear hosts
@@ -157,8 +210,7 @@ namespace AblatorDecals
                 return;
             }
             if (mc == null) mc = Go.AddComponent<MeshCollider>();
-            mc.sharedMesh = null; // re-cook after the mesh changed
-            mc.sharedMesh = Mesh;
+            mc.sharedMesh = Mesh; // cooked here, or taken as it is when it was baked ahead
             mc.enabled = enabled;
         }
 
@@ -175,7 +227,7 @@ namespace AblatorDecals
         public static readonly int MetallicGlossMapID = Shader.PropertyToID("_MetallicGlossMap"), MetalMapID = Shader.PropertyToID("_MetalMap");
         public static readonly int BumpMapID = Shader.PropertyToID("_BumpMap"), MetalID = Shader.PropertyToID("_Metal");
         public static readonly int SmoothnessID = Shader.PropertyToID("_Smoothness"), GlossMapScaleID = Shader.PropertyToID("_GlossMapScale");
-        public bool HasGlow => BinCount > 0 && glowPropId != 0;
+        public bool HasGlow => BinCount > 0 || CarbonBinCount > 0;
         public static int GlowProperty(Material m) =>
             m.HasProperty(EmissiveColorID) ? EmissiveColorID
             : m.HasProperty(EmissionColorID) ? EmissionColorID
@@ -188,7 +240,8 @@ namespace AblatorDecals
             : m.HasProperty(MetalMapID) ? MetalMapID : 0;
 
         // true while the renderer still holds our materials with our textures
-        public bool Intact(Texture tex, Texture glow, Texture metal = null, Texture bump = null)
+        public bool Intact(Texture tex, Texture glow, Texture metal = null, Texture bump = null,
+            Texture cTex = null, Texture cGlow = null, Texture cMetal = null, Texture cBump = null)
         {
             if (Renderer == null) return false;
             Material[] now = Renderer.sharedMaterials;
@@ -201,6 +254,14 @@ namespace AblatorDecals
                 if (glow != null && emissiveTexProp != 0 && Materials[i].GetTexture(emissiveTexProp) != glow) return false;
                 if (metal != null && metalTexProp != 0 && Materials[i].GetTexture(metalTexProp) != metal) return false;
                 if (bump != null && hasBump && Materials[i].GetTexture(BumpMapID) != bump) return false;
+            }
+            for (int i = 0; i < CarbonBinCount; i++)
+            {
+                Material cm = Materials[BinCount + 2 + i];
+                if (cTex != null && cm.mainTexture != cTex) return false;
+                if (cGlow != null && emissiveTexProp != 0 && cm.GetTexture(emissiveTexProp) != cGlow) return false;
+                if (cMetal != null && metalTexProp != 0 && cm.GetTexture(metalTexProp) != cMetal) return false;
+                if (cBump != null && hasBump && cm.GetTexture(BumpMapID) != cBump) return false;
             }
             return true;
         }
@@ -217,7 +278,8 @@ namespace AblatorDecals
             return $"texture '{(BinCount > 0 && Materials[0].mainTexture != null ? Materials[0].mainTexture.name : "null")}' instead of '{(tex != null ? tex.name : "null")}'";
         }
 
-        public void Restore(Texture tex, Texture glow, Texture metal = null, Texture bump = null)
+        public void Restore(Texture tex, Texture glow, Texture metal = null, Texture bump = null,
+            Texture cTex = null, Texture cGlow = null, Texture cMetal = null, Texture cBump = null)
         {
             if (Renderer == null) return;
             Material[] old = Renderer.sharedMaterials;
@@ -238,19 +300,32 @@ namespace AblatorDecals
                 if (metal != null && metalTexProp != 0) Materials[i].SetTexture(metalTexProp, metal);
                 if (bump != null && hasBump) Materials[i].SetTexture(BumpMapID, bump);
             }
-        }
-
-        public void SetChar(Color c, float charAmt = 0f)
-        {
-            if (Go == null) return;
-            for (int i = 0; i < BinCount; i++) SetBinChar(i, c, charAmt);
+            for (int i = 0; i < CarbonBinCount; i++)
+            {
+                Material cm = Materials[BinCount + 2 + i];
+                if (cTex != null) cm.mainTexture = cTex;
+                if (cGlow != null && emissiveTexProp != 0) cm.SetTexture(emissiveTexProp, cGlow);
+                if (cMetal != null && metalTexProp != 0) cm.SetTexture(metalTexProp, cMetal);
+                if (cBump != null && hasBump) cm.SetTexture(BumpMapID, cBump);
+            }
         }
 
         // 1.8: per-bin char (directional soot: windward bins darker); 1.9/1.11: specular and PBR smoothness/metalness fade towards matte scorch with charAmt
         public void SetBinChar(int bin, Color c, float charAmt = 0f)
         {
             if (Go == null || bin < 0 || bin >= BinCount || bin >= Materials.Length) return;
-            Material m = Materials[bin];
+            ApplyMatChar(Materials[bin], c, charAmt);
+        }
+
+        public void SetCarbonBinChar(int bin, Color c, float charAmt = 0f)
+        {
+            int idx = BinCount + 2 + bin;
+            if (Go == null || bin < 0 || bin >= CarbonBinCount || idx >= Materials.Length) return;
+            ApplyMatChar(Materials[idx], c, charAmt);
+        }
+
+        private void ApplyMatChar(Material m, Color c, float charAmt)
+        {
             if (m == null) return;
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             float t = Mathf.Clamp01(charAmt * 0.9f);
@@ -260,26 +335,86 @@ namespace AblatorDecals
             if (hasMetal) m.SetFloat(MetalID, Mathf.Lerp(1f, 0.55f, Mathf.Clamp01(charAmt * 0.85f)));
         }
 
-        // 1.7.1: the joint material glows too (KSP/Emissive/Diffuse), one colour per host
-        public Color JointSet = Color.black;
-        public void SetJointGlow(Color c)
+        // ---------- 1.13 glow of the tiles and joints ----------
+        // The last submesh of the tile mesh (GlowSheet), added to the picture: the colour in the material, how much of it in the vertices'
+        // alpha. It has a material only while it glows. In the opaque queue and below the soot streaks for the reason given at StreakQueue.
+        private Vector3[] glowNormals; // decal space
+        private Vector3 glowFlow;      // the direction the vertices were last coloured for
+        private float glowShare;       // of the brightest vertex
+        private Material glowMat;
+        private static Material glowTemplate;
+        private static readonly List<Color32> Shares = new List<Color32>();
+        private static float shareTime;
+        private static int shareRoom;
+        public float TileGlowRed { get; private set; }
+        public int GlowSubmesh => glowMat != null ? Materials.Length - 1 : -1;
+
+        // Light added with "Hidden/Internal-Colored" (vertex colour x _Color), Unity's own shader. Same vertices, same depth as the tiles: no depth
+        // bias, it grows with the slope and let the joint sheet shine through the tiles
+        public static Material GlowMaterial()
         {
-            if (BinCount <= 0 || BinCount >= Materials.Length) return;
-            Material m = Materials[BinCount];
-            if (m != null && m.HasProperty(EmissiveColorID)) m.SetColor(EmissiveColorID, c);
-            JointSet = c;
+            if (glowTemplate == null)
+            {
+                Shader s = Shader.Find("Hidden/Internal-Colored");
+                if (s == null) return null;
+                glowTemplate = new Material(s) { name = "AblativeDecalGlow", renderQueue = StreakQueue - 1 };
+                glowTemplate.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                glowTemplate.SetInt("_DstBlend", (int)BlendMode.One);
+                glowTemplate.SetInt("_Cull", (int)CullMode.Back);
+                glowTemplate.SetInt("_ZWrite", 0);
+            }
+            return new Material(glowTemplate) { name = "AblativeDecalGlow" };
         }
 
-        public void SetBinGlow(int bin, Color c)
+        // belly: colour of the tiles facing the flow (glowRamp), hue: of the tiles, flow: in decal space. Returns the red of the brightest vertex, before hue.
+        public float SetTileGlow(Color belly, Vector3 hue, Vector3 flow)
         {
-            if (bin < 0 || bin >= BinCount) return;
-            if (glowPropId != 0) Materials[bin].SetColor(glowPropId, c);
+            var c = new Color(belly.r * hue.x, belly.g * hue.y, belly.b * hue.z);
+            TileGlowRed = belly.r;
+            bool hot = glowNormals != null && c.maxColorComponent > 0.002f;
+            // new brightness from 1.4 degrees on, for a craft with many shields spread over some physics frames
+            if (Time.fixedTime != shareTime) { shareTime = Time.fixedTime; shareRoom = 60000; }
+            if (hot && (glowFlow == Vector3.zero || shareRoom > 0 && Vector3.Dot(glowFlow, flow) < 0.9997f))
+            {
+                glowFlow = flow;
+                shareRoom -= glowNormals.Length;
+                Shares.Clear();
+                byte most = 0;
+                foreach (Vector3 n in glowNormals)
+                {
+                    byte a = (byte)(255 * TileGlow.FacingShare(Vector3.Dot(n, flow)) + 0.5);
+                    if (a > most) most = a;
+                    Shares.Add(new Color32(255, 255, 255, a));
+                }
+                Mesh.SetColors(Shares);
+                glowShare = most / 255f;
+            }
+            bool on = hot && glowShare > 0; // not on shields that face away
+            if (on != (glowMat != null))
+            {
+                Material[] rest = Materials.Where(m => m != glowMat).ToArray();
+                if (!on) Object.Destroy(glowMat);
+                glowMat = on ? GlowMaterial() : null;
+                Materials = glowMat != null ? rest.Append(glowMat).ToArray() : rest;
+                Renderer.sharedMaterials = Materials;
+            }
+            if (glowMat == null) return 0;
+            if (!ModuleAblativeDecal.SameGlow(c, glowMat.color)) glowMat.color = c;
+            return glowShare * belly.r;
+        }
+
+        public void SetCarbonBinGlow(int bin, Color c)
+        {
+            int idx = BinCount + 2 + bin;
+            if (bin < 0 || bin >= CarbonBinCount || idx >= Materials.Length) return;
+            if (glowPropId != 0) Materials[idx].SetColor(glowPropId, c);
         }
 
         private void DestroyMaterials()
         {
             foreach (Material m in Materials) if (m != null) Object.Destroy(m);
             Materials = new Material[0];
+            glowMat = null;
             glowPropId = 0;
             emissiveTexProp = 0;
             metalTexProp = 0;
@@ -303,7 +438,11 @@ namespace AblatorDecals
         private float streakBellyZ;
         private Texture streakTex;
         // 1.11.3/1.11.6: 3.5 mm lift prevents z-fighting at flight camera distances; 4.2 m x 7.5 m scale avoids repeating stamps
-        // 1.12: second translucent layer (+0.6 mm, renderQueue 3002) for Starship-style streaks wrapping outward down tank curves
+        // 1.12: second translucent layer (+0.6 mm, drawn after the first) for Starship-style streaks wrapping outward down tank curves
+        // 1.13: both blend like glass but are drawn at the end of the opaque queue (up to 2500). Scatterer's temporal anti-aliasing shifts
+        // the camera by up to half a pixel in a cycle of 8 frames, for opaque things only: drawn as transparent (3001, 3002), without
+        // that shift, the layers a few mm above the tiles failed the depth test in some of the frames and the streaks blinked.
+        private const int StreakQueue = 2499, CrossQueue = 2500;
         private const float StreakLift = 0.0035f, CrossLift = 0.0041f, StreakU = 4.2f, StreakV = 7.5f, CrossU = 3.6f, CrossV = 4.8f;
 
         public void SetStreakAlpha(int bin, float a)
@@ -319,7 +458,13 @@ namespace AblatorDecals
         // root: vessel root transform; flow: reentry airflow in root space (unit); belly/bellyPeak: vessel belly normal & outer offset.
         public void EnsureStreaks(Texture tex, Shader shader, Transform root, Vector3 flow, Vector3 belly, float bellyPeak)
         {
-            if (Go == null || Mesh == null || root == null || tex == null || shader == null || BinCount == 0) return;
+            if (Go == null || Mesh == null || root == null || tex == null || shader == null) return;
+            if (BinCount == 0) // 1.13: only RCC left on this host: the overlay of the tiles it had before goes
+            {
+                if (streakRenderer != null) streakRenderer.enabled = false;
+                if (crossRenderer != null) crossRenderer.enabled = false;
+                return;
+            }
             bool anyAxial = false, anyCross = false;
             foreach (float a in streakAlpha) if (a > 0.001f) { anyAxial = true; break; }
             foreach (float a in crossAlpha) if (a > 0.001f) { anyCross = true; break; }
@@ -327,7 +472,7 @@ namespace AblatorDecals
             if (streakGo == null)
             {
                 if (!any) return;
-                streakGo = new GameObject("AblativeDecalStreaks") { layer = Go.layer };
+                streakGo = new GameObject("AblativeDecalStreaks") { layer = Go.layer, tag = DragHidden };
                 streakGo.transform.SetParent(Go.transform, false);
                 streakGo.AddComponent<MeshFilter>().sharedMesh = streakMesh = new Mesh { name = "AblativeDecalStreaks" };
                 streakRenderer = streakGo.AddComponent<MeshRenderer>();
@@ -340,7 +485,7 @@ namespace AblatorDecals
             }
             if (crossGo == null && anyCross)
             {
-                crossGo = new GameObject("AblativeDecalCrossStreaks") { layer = Go.layer };
+                crossGo = new GameObject("AblativeDecalCrossStreaks") { layer = Go.layer, tag = DragHidden };
                 crossGo.transform.SetParent(Go.transform, false);
                 crossGo.AddComponent<MeshFilter>().sharedMesh = crossMesh = new Mesh { name = "AblativeDecalCrossStreaks" };
                 crossRenderer = crossGo.AddComponent<MeshRenderer>();
@@ -457,7 +602,7 @@ namespace AblatorDecals
                 streakMats = new Material[BinCount];
                 for (int b = 0; b < BinCount; b++)
                 {
-                    var m = new Material(shader) { name = "AblativeDecalStreaks" + b, renderQueue = 3001, color = new Color(1, 1, 1, 0) };
+                    var m = new Material(shader) { name = "AblativeDecalStreaks" + b, renderQueue = StreakQueue, color = new Color(1, 1, 1, 0) };
                     if (m.HasProperty("_Opacity")) m.SetFloat("_Opacity", 1f);
                     streakMats[b] = m;
                 }
@@ -473,7 +618,7 @@ namespace AblatorDecals
                     crossMats = new Material[BinCount];
                     for (int b = 0; b < BinCount; b++)
                     {
-                        var m = new Material(shader) { name = "AblativeDecalCrossStreaks" + b, renderQueue = 3002, color = new Color(1, 1, 1, 0) };
+                        var m = new Material(shader) { name = "AblativeDecalCrossStreaks" + b, renderQueue = CrossQueue, color = new Color(1, 1, 1, 0) };
                         if (m.HasProperty("_Opacity")) m.SetFloat("_Opacity", 1f);
                         crossMats[b] = m;
                     }
@@ -562,8 +707,11 @@ namespace AblatorDecals
             {
                 // Destroy is deferred to the end of the frame, and Part.FindModelComponents walks transforms regardless of
                 // the active state: leave the part's hierarchy now so a cache rebuilt this frame cannot hold the dying renderer.
+                // 1.13: not while the scene unloads or the part itself goes (another craft loaded in the editor): an error per host in KSP.log
+                Transform up = Go.transform.parent;
+                bool leave = Go.scene.isLoaded && up != null && up.gameObject.activeInHierarchy;
                 Go.SetActive(false);
-                Go.transform.SetParent(null, false);
+                if (leave) Go.transform.SetParent(null, false);
                 Object.Destroy(Go);
             }
             Mesh = null;

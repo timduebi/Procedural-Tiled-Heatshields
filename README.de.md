@@ -6,8 +6,6 @@ Sprache: [English](README.md) | **Deutsch**
 
 # Procedural Tiled Heatshield
 
-> **Version 1.13.0 erscheint in Kürze.** Diese Seite beschreibt sie schon. Zum Herunterladen gibt es noch 1.0.1, dort fehlen einige dieser Funktionen, zum Beispiel Autokacheln.
-
 **Procedural Tiled Heatshield** (`AblatorDecals`) ist ein Mod für **Kerbal Space Program 1.12.x**. Er fügt ein einzelnes, per Surface-Attach anbringbares Part (**Ablative Hitzekacheln**, intern `ablativeDecal`) hinzu, das dünne 3D-Hitzeschutzkacheln prozedural direkt auf den Rumpf legt — im Starship- (Sechsecke) oder Space-Shuttle-Stil (Quadrate).
 
 Thermisch funktioniert das Decal wie ein echtes Ablator-Hitzeschild: Es fängt Konvektionshitze auf der angeströmten Seite ab, verbraucht Ablator passend zu Fläche und Dicke, glüht beim Wiedereintritt und entwickelt danach nahtlose, windgerichtete Verwitterungsstreifen — und bleibt dabei ein einziges Part.

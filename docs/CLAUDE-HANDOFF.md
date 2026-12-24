@@ -60,7 +60,6 @@ $craft = 'F:\Benutzer\Dokumente\science test\saves\Heatshield test\Ships\VAB\Aut
 foreach ($shape in 'Hex','Square') {
     & $preview $craft "$env:TEMP/flight-tank-$shape" "gameData=$gd" whole=1 only=15 "shape=$shape" views=front,edgeR
 }
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/make-glow-textures.ps1 -VariantsDir preview/v12/glow
 ```
 
 Die Ordner `flight-tank-Hex`, `flight-tank-Square` und `last-flight` dokumentieren den tatsächlichen Spielstand. `tank-Hex` und `tank-Square` verwenden einen einzeln erzeugten Mk2-Kurztank. Die Übersichtsbilder stehen in [Geometrie](../preview/v12/verification/overview.png) und [Glühen](../preview/v12/glow/overview.png).

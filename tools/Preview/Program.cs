@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -13,7 +13,7 @@ using Color = UnityEngine.Color;
 // Offline preview of ModuleAblativeDecal: loads a .craft with the real part models from GameData (via
 // ModuleManager.ConfigCache), runs the same TileBuilder as the game and renders each decal to PNG.
 // Usage: Preview <craft> <outDir> [key=value ...]
-//        Preview --stack <gameData> partA,partB,... <decal height> <outDir> [key=value ...]   (vertical stack, decal on +X)
+//        Preview --stack <gameData> partA[/variant],partB,... <decal height> <outDir> [key=value ...]   (vertical stack, decal on +X)
 // Keys: width height tileSize (hexSize, default 0.1) tileGap (hexGap) thickness (0.025) maxWrap shape=Hex|Square|Brick angle
 //       straightBorder unrolled (default true) separate (flap bodies separate, default true) tileLoss texture=<png> cells=4x4
 //       uv=atlas|window|across textureScale spanParts seed views=front,left,...
@@ -21,6 +21,8 @@ using Color = UnityEngine.Color;
 //       views also: hinge (flap border, with control surfaces); mark (paint hull seen through slits magenta); view "yaw": yaw=<deg about v> zoom=<distance factor> at=<decal-local point>
 // Prints per view the number of hull pixels seen through slits inside the tiled area (should be ~0), the largest air gap
 // under a tile bottom at its outline (limit max(3 mm, 0.05 tile)) and, with control surfaces, tiles lying over a flap border.
+//       coverHeight=<percent, default 100> (1.13: the module's Covered height)
+//       tilt=<deg>|hull (--stack: decal normal raised towards +Y; hull: along the hull normal, as KSP attaches it on a cone)
 // Bodies as in the module: each ModuleControlSurface transform (transformName, every match) is its own owner, SeparateOwner.
 // Debug keys: gaps=<n> (list the n tiles with the largest border gap), leaks=1, pick=x:y, section=<decal-local x>.
 // v8: cover=<CockpitCover.cfg> (cockpit cover as the module: planes, cut planes, part size, MaxWrap 180, only the parent);
@@ -28,20 +30,28 @@ using Color = UnityEngine.Color;
 //     parts, e.g. intakes); intake=off (no intake opening filter); front= wall= frontR= (intake filter thresholds);
 //     dirs=name:x,y,z[:distance[:at x,y,z]];... (views from vessel-space directions); perf=1 (warm build time, memory,
 //     index size); flat=1 (the module's flat stand-in); debug: intakemark=1 (freed intake faces magenta), bare=1, meshes=1.
+//     hash=1 (one hash over every bit of the output: tiles, colliders, areas, overlays; Hash.cs);
+//     cache=<file> (ModuleManager.ConfigCache from elsewhere, e.g. another KSP install, when GameData has none);
 //     showAll=1 (render parts that are not covered, e.g. landing gear); gear glued on a covered part adds its flush faces
 //     as a SeparateOwner body like the module (default .mu pose, no animation).
-static class Program
+// 1.13: Preview --decide <gameData> <table.md> [<before.tsv>]: what "Auto" decides (smooth cylinder / exact mesh, RCC border) on every
+//     part and mesh variant with the measured values, changes against an earlier run first; also writes <table>.tsv for the next one.
+//     smoothHull=auto (default) | 0 exact mesh | 1 cylinder by hand (exact mesh where it cannot fit) | force (always, to compare)
+static partial class Program // 1.13: the test matrix (Matrix.cs) is the other part
 {
     static string gameData;
     static readonly Dictionary<string, (Node part, string dir)> partConfigs = new Dictionary<string, (Node, string)>();
     static readonly Dictionary<string, MuModel> models = new Dictionary<string, MuModel>();
-    static readonly string[] SkipShaders = { "DepthMask", "Particles", "Transparent", "Translucent", "FX" };
+    static readonly string[] SkipShaders = TileBuilder.SkipShaders;
     static readonly string[] NotHull = { "ModuleEngines", "ModuleDecouple", "ModuleAnchoredDecoupler", "ModuleDockingNode", "ModuleProceduralFairing", "ModuleAblativeDecal" };
     static Dictionary<string, string> overrides;
     static readonly List<Tri> accTiles = new List<Tri>();
 
     static int Main(string[] args)
     {
+        if (args[0] == "--batch") return Batch(args[1]); // test matrix, see Matrix.cs
+        if (args[0] == "--scene-craft") return SceneCraftFile(args);
+        if (args[0] == "--decide") return Decide(args[1], args[2], args.Length > 3 ? args[3] : null);
         if (args[0] == "--mask") return MaskMode(args);
         if (args[0] == "--streaks") return StreakPreview(args[1]); // --streaks <outDir>: 1.10 reentry streak textures, left over the tile texture, right raw
         if (args[0] == "--scan-windows") return ScanWindows(args[1], args[2]); // --scan-windows <gameData> <outFile>: ABLATORDECAL_WINDOWS boxes
@@ -56,35 +66,50 @@ static class Program
         }
         if (args[0] == "--bake-cover") // --bake-cover <gameData> <part> <outDir> [keys]: pre-made cockpit covers, Hex and Square
         {
-            foreach (string shape in new[] { "Hex", "Square" })
-            {
-                string tex = Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "Textures", shape + "Black.png");
-                var a = new List<string> { "--stack", args[1], args[2], "0", Path.Combine(args[3], "bake-" + shape), $"shape={shape}", "tileSize=0.1", "tileGap=0",
-                    "thickness=0.025", "binAngle=18", "maxBins=12", $"texture={tex}", "cells=4x4", "side=0,0,1", "whole=1", "views=none", $"bake={Path.Combine(args[3], args[2] + "_" + shape + ".bin")}" };
-                a.AddRange(args.Skip(4));
-                partConfigs.Clear();
-                maskCov = -1;
-                if (Main(a.ToArray()) != 0) return 1;
-                if (!(maskCov >= 0.99f)) { Console.WriteLine($"  bake check FAILED: mask coverage {maskCov * 100:F2}% < 99%"); return 1; }
-            }
+            // 1.12.2: a cover with edgeRccWidth also gets <part>_<Shape>_Classic.bin (Edge style Classic: no strip, plain tiling)
+            string coverCfg = Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "CockpitCover.cfg");
+            bool edgeStrip = File.Exists(coverCfg) && Node.Parse(File.ReadAllText(coverCfg)).Nodes.Any(c => c.Name.StartsWith("ABLATORDECAL_COVER") && Norm(c.Get("part") ?? "") == Norm(args[2]) && c.Get("edgeRccWidth") != null);
+            foreach (bool classic in edgeStrip ? new[] { false, true } : new[] { false })
+                foreach (string shape in new[] { "Hex", "Square" })
+                {
+                    string tex = Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "Textures", shape + "Black.png");
+                    string suffix = classic ? "_Classic" : "";
+                    var a = new List<string> { "--stack", args[1], args[2], "0", Path.Combine(args[3], "bake-" + args[2] + (args.Contains("stock=1") ? "-stock-" : "-") + shape + suffix), $"shape={shape}", "tileSize=0.1", "tileGap=0",
+                        "thickness=0.025", "binAngle=18", "maxBins=12", $"texture={tex}", "cells=4x4", "whole=1", "views=none", $"bake={Path.Combine(args[3], "{cover}_" + shape + suffix + ".bin")}" };
+                    if (!args.Any(x => x.StartsWith("side="))) a.Add("side=0,0,1");
+                    if (classic) a.Add("cockpitEdgeStyle=False");
+                    a.Add("validateCover=1");
+                    a.AddRange(args.Skip(4));
+                    partConfigs.Clear();
+                    maskCov = -1;
+                    if (Main(a.ToArray()) != 0) return 1;
+                    if (!(maskCov >= 0.99f)) { Console.WriteLine($"  bake check FAILED: mask coverage {maskCov * 100:F2}% < 99%"); return 1; }
+                }
             return 0;
         }
         string craftText, outDir;
-        bool stack = args[0] == "--stack";
-        overrides = args.Skip(stack ? 5 : 2).Select(a => a.Split(new[] { '=' }, 2)).ToDictionary(a => a[0], a => a[1]);
+        bool stack = args[0] == "--stack", scene0 = args[0] == "--scene"; // --scene <gameData> <spec> <outDir>: see Matrix.cs
+        overrides = args.Skip(stack ? 5 : scene0 ? 4 : 2).Select(a => a.Split(new[] { '=' }, 2)).ToDictionary(a => a[0], a => a[1]);
         if (stack)
         {
             gameData = args[1];
-            LoadConfigCache(Path.Combine(gameData, "ModuleManager.ConfigCache"));
-            craftText = StackCraft(args[2].Split(','), Flt(args[3]), overrides.TryGetValue("side", out string side) ? Vec(side) : Vector3.right);
+            LoadConfigCache(overrides != null && overrides.TryGetValue("cache", out string cacheFile) ? cacheFile : Path.Combine(gameData, "ModuleManager.ConfigCache")); // cache=<file>: a ModuleManager.ConfigCache elsewhere
+            craftText = StackCraft(args[2].Split(','), args[3] == "mid" ? float.NaN : Flt(args[3]), overrides.TryGetValue("side", out string side) ? Vec(side) : Vector3.right);
             outDir = args[4];
+        }
+        else if (scene0)
+        {
+            gameData = args[1];
+            LoadConfigCache(overrides.TryGetValue("cache", out string cacheFile) ? cacheFile : Path.Combine(gameData, "ModuleManager.ConfigCache"));
+            craftText = SceneCraft(args[2]);
+            outDir = args[3];
         }
         else
         {
             craftText = File.ReadAllText(args[0]);
             outDir = args[1];
             gameData = overrides.TryGetValue("gameData", out string gdo) ? gdo : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(args[0]), "..", "..", "..", "..", "GameData"));
-            LoadConfigCache(Path.Combine(gameData, "ModuleManager.ConfigCache"));
+            LoadConfigCache(overrides != null && overrides.TryGetValue("cache", out string cacheFile) ? cacheFile : Path.Combine(gameData, "ModuleManager.ConfigCache")); // cache=<file>: a ModuleManager.ConfigCache elsewhere
         }
         Directory.CreateDirectory(outDir);
 
@@ -93,6 +118,7 @@ static class Program
         foreach (CraftPart p in parts)
             foreach (string link in p.Node.All("link"))
                 if (byId.TryGetValue(link, out CraftPart child)) { child.Parent = p; p.Children.Add(child); }
+        allParts = parts;
 
         Node decalCfg = partConfigs[Norm("ablativeDecal")].part.Nodes.First(n => n.Name == "MODULE" && n.Get("name") == "ModuleAblativeDecal");
         int index = 0;
@@ -160,6 +186,9 @@ static class Program
                 BinAngleDeg = f("18", "binAngle"),
                 MaxBins = (int)f("12", "maxBins"),
                 Seed = (int)f(index.ToString(), "seed"),
+                CarbonBorder = str("False", "carbonBorder").Equals("true", StringComparison.OrdinalIgnoreCase) || str("0", "carbonBorder") == "1"
+                    || (str("", "carbonBorder").Equals("auto", StringComparison.OrdinalIgnoreCase) && IsWingCraftPart(decal.Parent)),
+                CarbonBorderWidth = f(shape == TileShape.Hex ? "0.12" : "0.16", "carbonWidth"),
             };
 
             // texture: explicit png (atlas only with cells=), else the project's atlas for the shape
@@ -183,15 +212,11 @@ static class Program
             Texture tex = texPath != null ? Texture.Load(texPath) : null;
             if (tex != null) s.TextureAspect = (float)tex.H / tex.W;
             // 1.6.2: glow=<emission png> glowK=<tile temperature>: every tile glows with the one vessel-wide colour of the module's
-            // default ramp (UpdateGlow), times the emission texture, as in the game
-            // 1.7.1: glowFlow=x,y,z (vessel-space direction of travel): each tile face by how it faces the flow (TileGlow.LocalWeight
-            // between glowSkin, default 0.6 x glowK, and glowK); joints glow with TileGlow.JointGlow, as in the game
+            // default ramp (UpdateGlow), times this texture
             if (str(null, "glow") is string glowFile)
             {
                 glowTex = Texture.Load(glowFile);
                 glowK = Flt(str("1100", "glowK"));
-                glowSkin = Flt(str((0.6f * glowK).ToString(CultureInfo.InvariantCulture), "glowSkin"));
-                glowFlow = str(null, "glowFlow") is string gf ? Vec(gf).normalized : Vector3.zero;
             }
 
             // decal frame: n = shield normal; v = the part's "up" on the hull, u = n x v so that v = u x n
@@ -203,27 +228,34 @@ static class Program
             // cockpit cover (DESIGN-v8 A8/B2) as the module does it: cover=<CockpitCover.cfg>; planes of the parent part (part
             // space) into decal space, Width/Height from the part size, MaxWrap 180, only the parent as target
             bool cover = false, keepRcs = false; // keepRcs: M3 (1.5), RCS nozzles stay free only on cockpits whose cover entry says so
+            bool classicCaps = false; // 1.12.2: cockpitEdgeStyle=False on an edgeStyle cover with caps: plain ceramic (pre-1.12.1 look)
             // whole=1 (the module's default mode): the cockpit cover applies by itself unless the decal has cockpitShape = False
             string coverDefault = overrides.ContainsKey("whole") && !str("True", "cockpitShape").Equals("false", StringComparison.OrdinalIgnoreCase)
                 ? Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "CockpitCover.cfg") : null;
             if (str(coverDefault, "cover") is string coverFile && File.Exists(coverFile))
-                foreach (Node cn in Node.Parse(File.ReadAllText(coverFile)).Nodes.Where(c => c.Name.StartsWith("ABLATORDECAL_COVER") && Norm(c.Get("part") ?? "") == Norm(decal.Parent.Name)))
+                foreach (Node cn in Node.Parse(File.ReadAllText(coverFile)).Nodes.Where(c => c.Name.StartsWith("ABLATORDECAL_COVER") && Norm(c.Get("part") ?? "") == Norm(decal.Parent.Name) && !c.Name.EndsWith(ReStock ? ":NEEDS[!ReStock]" : ":NEEDS[ReStock]")))
                 {
                     cover = true;
                     keepRcs = (cn.Get("keepRcs") ?? "").Trim().ToLowerInvariant() == "true";
                     if (cn.Get("ceramicSideDeg") is string csd) s.CeramicSideDeg = Flt(csd);
                     if ((cn.Get("ceramicAll") ?? "").Trim().ToLowerInvariant() == "true") s.CeramicSideDeg = 90f; // 1.9 as the module
                     s.CeramicAxis = (cn.Get("ceramicAxis") ?? "").Trim().ToLowerInvariant() == "true";
+                    // 1.12.2 edge style as the module: cockpitEdgeStyle=False (Classic) drops the Mk3 strip / greys the Mk1/Mk2 caps
+                    bool edgeOn = !str("True", "cockpitEdgeStyle").Equals("false", StringComparison.OrdinalIgnoreCase);
+                    if (edgeOn && cn.Get("edgeRccWidth") is string erw) s.EdgeRccWidth = Flt(erw);
+                    classicCaps = !edgeOn && (cn.Get("edgeStyle") ?? "").Trim().ToLowerInvariant() == "true" && cn.Get("edgeRccWidth") == null;
                     var planes = new List<Vector4>();
                     var cuts = new List<Vector4>();
+                    var ceramicPlanes = new List<Vector4>();
                     foreach (Node pn in cn.Nodes.Where(c => c.Name == "PLANE"))
                     {
                         Vector3 pn3 = decal.Xform.InverseApplyDir(decal.Parent.Xform.ApplyDir(Vec(pn.Get("normal")))).normalized;
                         Vector3 pp3 = decal.Xform.InverseApply(decal.Parent.Xform.Apply(Vec(pn.Get("point"))));
-                        ((pn.Get("cut") ?? "").Trim().ToLowerInvariant() == "true" ? cuts : planes).Add(new Vector4(pn3.x, pn3.y, pn3.z, -Vector3.Dot(pn3, pp3)));
+                        ((pn.Get("ceramic") ?? "").Trim().ToLowerInvariant() == "true" ? ceramicPlanes : (pn.Get("cut") ?? "").Trim().ToLowerInvariant() == "true" ? cuts : planes).Add(new Vector4(pn3.x, pn3.y, pn3.z, -Vector3.Dot(pn3, pp3)));
                     }
                     s.ClipPlanes = planes.ToArray();
                     s.CutPlanes = cuts.ToArray();
+                    if (ceramicPlanes.Count > 0) s.CeramicPlanes = ceramicPlanes.ToArray(); // 1.12.4 as the module
                     // DESIGN-v11 G2/G3 mask regions, part space -> decal space as the module does it
                     Xform pX = decal.Parent.Xform;
                     s.Regions = cn.Nodes.Where(c => c.Name == "REGION").Select(rn => new CoverRegion
@@ -239,6 +271,15 @@ static class Program
                             return new Vector4(dn.x, dn.y, dn.z, -Vector3.Dot(dn, dp));
                         }).ToArray()
                     }).ToArray();
+                    if (cn.Nodes.FirstOrDefault(c => c.Name == "RINGS") is Node rg) // 1.13 capsule layout, as the module (ParseRings)
+                    {
+                        s.Rings = new RingLayout
+                        {
+                            Center = decal.Xform.InverseApply(pX.Apply(Vec(rg.Get("center") ?? "0,0,0"))), Axis = decal.Xform.InverseApplyDir(pX.ApplyDir(Vec(rg.Get("axis") ?? "0,1,0"))).normalized,
+                            Zero = decal.Xform.InverseApplyDir(pX.ApplyDir(Vec(rg.Get("zero") ?? "0,0,1"))).normalized,
+                            Facets = int.Parse(rg.Get("facets") ?? "24")
+                        };
+                    }
                     float size = 0;
                     foreach (var (verts, _, _) in HullMeshes(decal.Parent))
                         foreach (Vector3 q in verts) size = Mathf.Max(size, decal.Parent.Xform.InverseApply(q).magnitude);
@@ -257,6 +298,9 @@ static class Program
             bool whole = !cover && overrides.ContainsKey("whole") && !str("False", "areaLimited").Equals("true", StringComparison.OrdinalIgnoreCase);
             var stackCuts = new List<Vector4>();
             s.FillHull = str("on", "fill") != "off" && (cover || TileBuilder.Mk2Hull(decal.Parent.Name));
+            s.SealHull = whole && str("on", "fill") != "off";
+            s.Wing = whole && IsWingCraftPart(decal.Parent, true);
+            s.WingEdge = s.Wing && s.CarbonBorder;
             s.LimitedTank = !whole && !cover;
             s.TankAxis = decal.Xform.InverseApplyDir(decal.Parent.Xform.ApplyDir(Vector3.up)).normalized;
             s.TankCenter = decal.Xform.InverseApply(decal.Parent.Xform.Pos);
@@ -271,6 +315,9 @@ static class Program
                 ? Node.Parse(File.ReadAllText(winFile)).Nodes.Where(wn => wn.Name == "ABLATORDECAL_WINDOWS").ToList() : new List<Node>();
             string smoothMode = str("auto", "smoothHull").Trim().ToLowerInvariant(); // 1.9: default auto, as the module
             if (smoothMode == "true") smoothMode = "1";
+            if (smoothMode == "false") smoothMode = "0";
+            string form = str("", "hullForm"); // 1.13 as the module: the form asked for wins over the saved result
+            if (form != "" && !overrides.ContainsKey("smoothHull")) smoothMode = form == "Exact" ? "0" : form == "Cylinder" ? "1" : "auto";
             if (whole)
             {
                 float far = 0;
@@ -281,10 +328,12 @@ static class Program
                 reach = 0.5f * Mathf.Sqrt(2) * s.Width + 0.5f * s.Width + 2 * s.TileSize + 1f;
                 // as the module: every stack node of a target with a part on it that is no target (craft attN lines name the
                 // node actually used; cargo bays attach by inward nodes "top2"/"bottom2"), plane along the node orientation
-                foreach (CraftPart tp in targets)
+                var nextHull = new List<Vector3>();
+                foreach (CraftPart tp in targets.Where(t => !EndIntake(t)))
                 {
                     Node tc = partConfigs[Norm(tp.Name)].part;
                     float rs = Flt(tc.Get("rescaleFactor") ?? "1.25");
+                    var nextPart = new Dictionary<string, CraftPart>();
                     // 1.9 as the module: every stack node, occupied or not (flat stack faces, docking faces never tiled), except
                     // nodes joined to another target
                     var joined = new HashSet<string>();
@@ -294,7 +343,8 @@ static class Program
                         string[] f2 = attn.Split(',');
                         used.Add(f2[0]);
                         string idPart = f2[1].Split('|')[0], otherId = idPart.Substring(0, idPart.LastIndexOf('_'));
-                        if (targets.Any(t => t.Id == otherId)) joined.Add(f2[0]);
+                        if (targets.Any(t => t.Id == otherId && !EndIntake(t))) joined.Add(f2[0]);
+                        nextPart[f2[0]] = parts.FirstOrDefault(t => t.Id == otherId);
                     }
                     foreach (var nkv in tc.Values.Where(v => v.Key.StartsWith("node_stack_")).ToList())
                     {
@@ -324,10 +374,14 @@ static class Program
                         }
                         Vector3 nd3 = decal.Xform.InverseApplyDir(tp.Xform.ApplyDir(nDir)).normalized;
                         Vector3 np3 = decal.Xform.InverseApply(tp.Xform.Apply(nPos * rs)) + nd3 * 0.0005f;
-                        stackCuts.Add(new Vector4(nd3.x, nd3.y, nd3.z, -Vector3.Dot(nd3, np3)));
+                        stackCuts.Add(TileBuilder.RecessedNodeCut(new Vector4(nd3.x, nd3.y, nd3.z, -Vector3.Dot(nd3, np3)),
+                            HullMeshes(tp).SelectMany(hm => hm.verts).Select(q => decal.Xform.InverseApply(q)))); // 1.12.1 as the module
+                        if (nextPart.TryGetValue(nodeId, out CraftPart np) && np != null)
+                            nextHull.AddRange(TileBuilder.AtJoint(AddonTris(np).SelectMany(t => new[] { t.a, t.b, t.c }).Select(q => decal.Xform.InverseApply(q)).ToList(), stackCuts[stackCuts.Count - 1]));
                     }
                 }
                 if (stackCuts.Count > 0) s.CutPlanes = stackCuts.ToArray();
+                if (nextHull.Count > 0) s.StackHull = nextHull.ToArray();
             }
 
             // bodies as in the module: one per part, plus one per control surface flap transform and bay door (SeparateOwner).
@@ -340,12 +394,16 @@ static class Program
             var bodyFlap = new List<bool>();
             var bodyName = new List<string>();
             var bodyGroup = new List<int>();                       // -1: tiled by the main build
+            var gearFoot = new Dictionary<int, Vector3>();           // 1.12.3: overlay group -> gear foot on the hull (vessel space)
+            var gearOnWing = new HashSet<int>();
             var gearBody = new HashSet<int>();                      // retracted gear: the main cover runs on under it
             var portOf = new Dictionary<int, int>();                // 1.7.1: bodies of a shielded port -> its target index
             var doorBody = new HashSet<int>();                      // bay doors: inner side is no skin (TileSettings.Inward)
             var vpos = new List<Vector3>();                         // the same triangles in vessel space
             var groups = new List<(string name, Xform frame)>();
             var groupSkin = new List<bool>();                      // 1.6: gear and intakes get a closed skin (TileSettings.Skin)
+            var intakeGroups = new HashSet<int>();
+            var endGroups = new HashSet<int>();                    // module: EndIntake
             bool InAttachmentArea(CraftPart p)
             {
                 if (!overrides.ContainsKey("whole") || whole || cover) return true;
@@ -360,14 +418,17 @@ static class Program
             for (int ti = 0; ti < targets.Count; ti++)
             {
                 int main = bodyFlap.Count;
-                bool glued = overlayOn && ti > 0 && targets[ti].Parent == decal.Parent && (Glued(targets[ti]) || ShieldedPort(targets[ti]));
+                bool glued = overlayOn && ti > 0 && (whole || cover || targets[ti].Parent == decal.Parent) && (Glued(targets[ti]) || Capping(targets[ti]));
                 int group = -1;
                 if (glued && !InAttachmentArea(targets[ti])) group = -2;
                 else if (glued)
                 {
                     group = groups.Count;
                     groups.Add((targets[ti].Name, targets[ti].Xform));
-                    groupSkin.Add(ShieldedPort(targets[ti]) || partConfigs[Norm(targets[ti].Name)].part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleResourceIntake"));
+                    if (partConfigs[Norm(targets[ti].Name)].part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleResourceIntake"))
+                        intakeGroups.Add(group);
+                    if (EndIntake(targets[ti])) endGroups.Add(group);
+                    groupSkin.Add(ShieldedPort(targets[ti]) || intakeGroups.Contains(group));
                 }
                 int shieldGroup = -1; // 1.7: a shielded port's base gets the closed skin, its shield doors real tiles (an object of their own)
                 bodyFlap.Add(false);
@@ -381,11 +442,21 @@ static class Program
                 bool IsDoor(string fl) => fl != null && isBay && !FlapNames(targets[ti]).Any(fn => fl.Contains(fn));
                 bool radialBay = isBay && hullMeshes.Select(hm => hm.flap).Where(IsDoor).Distinct().Count() >= 2 &&
                                  !targets[ti].Name.StartsWith("mk2", StringComparison.OrdinalIgnoreCase) && !targets[ti].Name.StartsWith("mk3", StringComparison.OrdinalIgnoreCase);
+                bool hollowBay = isBay && !radialBay;
+                bool bayShell = hollowBay && targets[ti].Name.StartsWith("mk3CargoBay", StringComparison.OrdinalIgnoreCase);
+                Vector3 bayCenter = Vector3.zero, bayLean = Vector3.zero;
+                if (hollowBay)
+                {
+                    var bayPts = new List<Vector3>();
+                    foreach (var hm in hullMeshes)
+                        foreach (Vector3 q in hm.verts) bayPts.Add(targets[ti].Xform.InverseApply(q));
+                    bayCenter = TileBuilder.BayCenter(bayPts, out bayLean);
+                }
                 float maxDoorR = 0;
                 if (radialBay)
                     foreach (var hm in hullMeshes.Where(hm => IsDoor(hm.flap)))
                         foreach (Vector3 q in hm.verts) { Vector3 l = targets[ti].Xform.InverseApply(q); maxDoorR = Mathf.Max(maxDoorR, Mathf.Sqrt(l.x * l.x + l.z * l.z)); }
-                int doorDropped = 0;
+                int doorDropped = 0, bayInnerDropped = 0;
                 foreach (var (verts, trisAll, flap) in hullMeshes)
                 {
                     int[] tris = trisAll;
@@ -402,6 +473,19 @@ static class Program
                         tris = kept.ToArray();
                         if (tris.Length == 0) continue;
                     }
+                    else if (hollowBay && (flap == null || IsDoor(flap))) // 1.12.1 as the module: drop inward-facing bay cavity faces
+                    {
+                        var kept = new List<int>();
+                        for (int i = 0; i + 2 < trisAll.Length; i += 3)
+                        {
+                            CraftPart bp = targets[ti];
+                            if (!TileBuilder.CargoBayInnerFace(bp.Xform.InverseApply(verts[trisAll[i]]), bp.Xform.InverseApply(verts[trisAll[i + 1]]), bp.Xform.InverseApply(verts[trisAll[i + 2]]), bayCenter, bayShell, bayLean))
+                            { kept.Add(trisAll[i]); kept.Add(trisAll[i + 1]); kept.Add(trisAll[i + 2]); }
+                            else bayInnerDropped++;
+                        }
+                        tris = kept.ToArray();
+                        if (tris.Length == 0) continue;
+                    }
                     int bi = main;
                     if (flap != null && !flapIds.TryGetValue(flap, out bi))
                     {
@@ -412,17 +496,17 @@ static class Program
                         if (group >= 0 && ShieldedPort(targets[ti]))
                         {
                             if (shieldGroup < 0) { shieldGroup = groups.Count; groups.Add((targets[ti].Name + "/shield", targets[ti].Xform)); groupSkin.Add(false); }
-                            fg = shieldGroup;
+                            fg = flap.EndsWith("#slides") ? -2 : shieldGroup; // 1.13 as the module: the docking ring under the petals stays bare
                         }
                         if (overlayOn && ti == 0)
                         {
                             if (parentMoving < 0) { parentMoving = groups.Count; groups.Add((targets[0].Name + "/moving", targets[0].Xform)); groupSkin.Add(false); }
-                            fg = parentMoving;
+                            fg = PortShield(targets[0]) && flap.EndsWith("#slides") ? -2 : parentMoving;
                         }
                         bodyGroup.Add(fg);
                         if (ShieldedPort(targets[ti])) portOf[bi] = ti;
-                        if ((ShieldedPort(targets[ti]) || partConfigs[Norm(targets[ti].Name)].part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleCargoBay")) && !FlapNames(targets[ti]).Any(fl => flap.Contains(fl))) doorBody.Add(bi);
-                        if (radialBay && IsDoor(flap) && fg >= 0) doorSkinGroup.Add(fg);
+                        if (((ti == 0 ? PortShield(targets[ti]) : ShieldedPort(targets[ti])) || partConfigs[Norm(targets[ti].Name)].part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleCargoBay")) && !FlapNames(targets[ti]).Any(fl => flap.Contains(fl))) doorBody.Add(bi);
+                        if ((radialBay || bayShell) && IsDoor(flap) && fg >= 0) doorSkinGroup.Add(fg);
                     }
                     int start = pos.Count;
                     pos.AddRange(verts.Select(p => decal.Xform.InverseApply(p)));
@@ -431,7 +515,10 @@ static class Program
                     for (int k = 0; k < tris.Length / 3; k++) owner.Add(bi);
                 }
                 if (radialBay) Console.WriteLine($"  radial bay {targets[ti].Name}: door radius {maxDoorR:F3} m, inner door faces dropped {doorDropped}");
-                if (radialBay && ti == 0 && !str("on", "bayFrameSkin").Equals("off", StringComparison.OrdinalIgnoreCase)) s.Skin = true; // 1.9 as the module: closed frame skin
+                bool roundTank = ti == 0 && TraitsOf(partConfigs[Norm(targets[ti].Name)].part).RoundTank;
+                if (roundTank) { s.TankCenter = PartPredictor.DropStruts(pos, tri, owner, 0); s.OwnEnds = true; }
+                bool airbrake = partConfigs[Norm(targets[ti].Name)].part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleAeroSurface");
+                if ((radialBay || bayShell && whole || roundTank || airbrake || PortShield(targets[ti])) && ti == 0 && !str("on", "bayFrameSkin").Equals("off", StringComparison.OrdinalIgnoreCase)) s.Skin = true;
             }
             if (str(null, "whichBody") is string wb) // debug: bodies of hull triangles within 1 cm of a decal-local point
                 for (int i = 0; i < tri.Count; i += 3)
@@ -457,11 +544,13 @@ static class Program
             // its ModuleWheelDeployment clip, each a body of its own; dropped are faces towards or 2 cm into the hull and faces hidden
             // by the gear's own skin (a ray along the normal hits it within 0.5 m). v11: each gear is an overlay object
             var gearScene = new List<Tri>();
+            var tiledGear = new HashSet<CraftPart>();
             if (pos.Count > 0)
             {
                 var hullIndex = new SurfaceIndex(vpos.ToArray(), tri.ToArray(), decal.Xform.Pos, reach, 0.25f, Mathf.Clamp(s.TileSize * 0.4f, 0.02f, 0.3f));
-                foreach (CraftPart gp in parts.Where(q => !targets.Contains(q) && q.Parent != null && targets.Contains(q.Parent) && !q.Stack &&
-                             partConfigs.TryGetValue(Norm(q.Name), out var gc) && gc.part.Nodes.Any(m => m.Name == "MODULE" && (m.Get("name") ?? "").StartsWith("ModuleWheel"))))
+                foreach (CraftPart gp in parts.Where(q => !targets.Contains(q) && q.Parent != null && targets.Contains(Seat(q)) && !q.Stack &&
+                             partConfigs.TryGetValue(Norm(q.Name), out var gc) && gc.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleWheelDeployment") &&
+                             gc.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleWheelBase" && (m.Get("wheelType") ?? "FREE") == "FREE"))) // module: FoldingGear
                 {
                     if (!InAttachmentArea(gp)) continue;
                     Node dep = partConfigs[Norm(gp.Name)].part.Nodes.FirstOrDefault(m => m.Name == "MODULE" && m.Get("name") == "ModuleWheelDeployment");
@@ -495,18 +584,23 @@ static class Program
                     var own = new SurfaceIndex(occP.ToArray(), occT.ToArray(), gp.Xform.Pos, 20f, 0.1f, 0.02f);
                     {
                         // 1.6.2 as the module (GearOnDecalSide): gear on the far side of the part (a wing's other face) is not this decal's
-                        string[] na = (partConfigs[Norm(gp.Name)].part.Get("node_attach") ?? "0,0,0,0,-1,0").Split(',');
-                        Vector3 gOut = -gp.Xform.ApplyDir(new Vector3(Flt(na[3]), Flt(na[4]), Flt(na[5]))).normalized;
+
+                        Vector3 gOut = Outward(gp);
                         if (overrides.ContainsKey("gearDebug")) Console.WriteLine($"  gear side dot {Vector3.Dot(gOut, decal.Xform.ApplyDir(n).normalized):F2}");
                         if (Vector3.Dot(gOut, decal.Xform.ApplyDir(n).normalized) < -0.3f) { Console.WriteLine($"  gear {gp.Name}: on the far side, not this decal's"); continue; }
                     }
+                    tiledGear.Add(gp);
                     int gGroup = overlayOn ? groups.Count : -1, faces = 0, gBodies = 0;
                     if (overlayOn) { groups.Add((gp.Name, gp.Xform)); groupSkin.Add(true); }
                     Node gearConfig = partConfigs[Norm(gp.Name)].part;
                     string[] mount = (gearConfig.Get("node_attach") ?? "0,0,0,0,-1,0").Split(',');
                     Vector3 attach = gp.Xform.Apply(new Vector3(Flt(mount[0]),Flt(mount[1]),Flt(mount[2])) * Flt(gearConfig.Get("rescaleFactor") ?? "1.25"));
-                    Vector3 outside = -gp.Xform.ApplyDir(new Vector3(Flt(mount[3]),Flt(mount[4]),Flt(mount[5]))).normalized;
+                    Vector3 outside = Outward(gp);
                     if (hullIndex.Closest(attach, 0.6f, outside, 0.7f, out SurfaceHit baseFace)) { attach = baseFace.P; outside = baseFace.FaceN; }
+                    if (IsWing(Seat(gp)) && Mathf.Abs(Vector3.Dot(outside, decal.Xform.ApplyDir(n).normalized)) < 0.3f) outside = decal.Xform.ApplyDir(n).normalized; // as the module
+                    if (overlayOn) gearFoot[gGroup] = attach;
+                    if (IsWing(Seat(gp)) || Vector3.Dot(Outward(gp), decal.Xform.ApplyDir(n).normalized) < 0.7f) gearOnWing.Add(gGroup);
+                    bool Buried(Vector3 q) => Vector3.Dot(q - attach, outside) < -0.012f && hullIndex.Raycast(q, outside, 0.5f, -1.01f, out _, false); // as the module
                     foreach (var pc in pieces)
                     {
                         int gb = bodyFlap.Count, before = tri.Count;
@@ -517,7 +611,7 @@ static class Program
                             if (fn.sqrMagnitude < 1e-16f) continue;
                             fn.Normalize();
                             Vector3 ctr = (a + b + c) / 3;
-                            if (Mathf.Max(Vector3.Dot(a-attach,outside), Mathf.Max(Vector3.Dot(b-attach,outside), Vector3.Dot(c-attach,outside))) < -0.012f || Vector3.Dot(fn,outside) < -0.45f) continue; // 1.6.2: any corner out, as the module
+                            if (Vector3.Dot(fn,outside) < (IsWing(Seat(gp)) ? -0.45f : -0.85f) || Buried(a) && Buried(b) && Buried(c)) continue; // 1.6.2: any corner out, as the module
                             if (own.Raycast(ctr + fn * 0.002f, fn, 0.5f, -1f, out _, false)) continue;
                             int st = pos.Count;
                             vpos.Add(a); vpos.Add(b); vpos.Add(c);
@@ -536,8 +630,14 @@ static class Program
             // (cube of rcsKeepOut half size along the thruster's axes) and every collider tagged "Airlock" on a target (+5 cm)
             if (!str("on", "keepOut").Equals("off", StringComparison.OrdinalIgnoreCase))
             {
+                if (s.Rings != null) { keepHatches = false; windowNodes.Clear(); } // 1.13: a capsule's outline goes round its windows itself, as the module
                 var keep = new List<Vector3>();
+                var loops = new Dictionary<int, Vector3[]>();
                 float rcsR = Flt(str("0.12", "rcsKeepOut"));
+                IEnumerable<(Vector3, Vector3)> Boxes(CraftPart p, string type) => windowNodes.Where(wn => Norm(wn.Get("part") ?? "") == Norm(p.Name))
+                    .SelectMany(wn => wn.Nodes.Where(x => x.Name == type && x.Get("outline") == null)).Select(w => (Vec(w.Get("center")), Vec(w.Get("size")) / 2));
+                IEnumerable<Vector3[]> Loops(CraftPart p, string type) => windowNodes.Where(wn => Norm(wn.Get("part") ?? "") == Norm(p.Name))
+                    .SelectMany(wn => wn.Nodes.Where(x => x.Name == type && x.Get("outline") != null)).Select(w => w.Get("outline").Split(';').Select(Vec).ToArray());
                 foreach (CraftPart tp in targets)
                     foreach (CraftPart rp in new[] { tp }.Concat(tp.Children.Where(ch => !ch.Stack)))
                     {
@@ -552,7 +652,7 @@ static class Program
                                 keep.Add(decal.Xform.InverseApply(x.Apply(Vector3.zero)));
                                 foreach (Vector3 ax in new[] { Vector3.right, Vector3.up, Vector3.forward }) keep.Add(decal.Xform.InverseApplyDir(x.ApplyDir(ax)).normalized * rcsR);
                             }
-                            if (rp != tp || !keepHatches) continue;
+                            if (rp != tp || !keepHatches || Boxes(tp, "HATCH").Any() || Loops(tp, "HATCH").Any()) continue; // 1.13: a HATCH box instead of the collider
                             foreach (var (aw, lo, hi) in mu.Airlocks)
                             {
                                 Xform x = w.Then(aw);
@@ -567,12 +667,18 @@ static class Program
                         }
                     }
                 int wins = 0;
-                foreach (CraftPart tp in targets) // 1.9 as the module: registered windows (part space), padded by TileBuilder.WindowKeepHalf
-                    foreach (Node wn in windowNodes.Where(wn => Norm(wn.Get("part") ?? "") == Norm(tp.Name)))
-                        foreach (Node w in wn.Nodes.Where(x => x.Name == "WINDOW"))
+                foreach (CraftPart tp in targets) // 1.9 as the module: registered windows (part space), 1.13: and doors, as TileBuilder.WindowBoxes puts them
+                    foreach (string type in new[] { "HATCH", "WINDOW" })
+                    {
+                        foreach (Vector3[] o in type == "HATCH" && !keepHatches ? new Vector3[0][] : Loops(tp, type)) // 1.13: with its own outline
                         {
-                            Vector3 half = TileBuilder.WindowKeepHalf(Vec(w.Get("size")) / 2);
-                            keep.Add(decal.Xform.InverseApply(tp.Xform.Apply(Vec(w.Get("center")))));
+                            loops[keep.Count / 4] = o.Select(q => decal.Xform.InverseApply(tp.Xform.Apply(q))).ToArray();
+                            keep.AddRange(TileBuilder.LoopBox(loops[keep.Count / 4]));
+                            wins++;
+                        }
+                        foreach (var (mid, half) in type == "HATCH" && !keepHatches ? new List<(Vector3, Vector3)>() : TileBuilder.WindowBoxes(Boxes(tp, type), s.TileSize))
+                        {
+                            keep.Add(decal.Xform.InverseApply(tp.Xform.Apply(mid)));
                             for (int k = 0; k < 3; k++)
                             {
                                 Vector3 ax = k == 0 ? Vector3.right : k == 1 ? Vector3.up : Vector3.forward;
@@ -580,15 +686,67 @@ static class Program
                             }
                             wins++;
                         }
+                    }
+                if (loops.Count > 0) s.KeepOutLoops = loops;
                 if (wins > 0) Console.WriteLine($"  window keep-outs {wins} ({winFile})");
-                if (keep.Count > 0) { s.KeepOut = keep.ToArray(); Console.WriteLine($"  keep-out boxes {keep.Count / 4}" + (overrides.ContainsKey("keepList") ? ": " + string.Join(" ", Enumerable.Range(0, keep.Count / 4).Select(i => decal.Xform.Apply(keep[4 * i])).Select(q => $"({q.x:F2},{q.y:F2},{q.z:F2})").Distinct()) : "")); }
+                if (keep.Count > 0) { s.KeepOut = s.Rings != null ? TileBuilder.NozzleBoxes(keep.ToArray(), s.Rings.Axis) : keep.ToArray(); Console.WriteLine($"  keep-out boxes {keep.Count / 4}" + (overrides.ContainsKey("keepList") ? ": " + string.Join(" ", Enumerable.Range(0, keep.Count / 4).Select(i => decal.Xform.Apply(keep[4 * i])).Select(q => $"({q.x:F2},{q.y:F2},{q.z:F2})").Distinct()) : "")); }
             }
+            // 1.13 as the module (AddonSoups): accessories on the covered parts, the tiles are cut round what lies lower than they do
+            s.Addons = targets.SelectMany(Seated).Distinct().Where(q => q != decal && !targets.Contains(q) && IsAccessory(q) && !tiledGear.Contains(q))
+                .Select(q => AddonTris(q).SelectMany(t => new[] { t.a, t.b, t.c }).Select(p => decal.Xform.InverseApply(p)).ToArray()).ToArray();
             if (bodyFlap.Contains(true) && str("True", "separate").Equals("true", StringComparison.OrdinalIgnoreCase)) s.SeparateOwner = bodyFlap.ToArray();
             if (whole) s.SeparateOwner = bodyFlap.Select(_ => true).ToArray();
             if (bodyGroup.Any(g => g != -1))
             {
                 s.Obstacle = bodyGroup.Select(g => g != -1).ToArray();
                 s.PassUnder = Enumerable.Range(0, bodyGroup.Count).Select(b => gearBody.Contains(b)).ToArray();
+            }
+            if (s.CarbonBorder && !cover)
+            {
+                // 1.12.1 as the module: collect triangles of other craft parts (or synthetic neighborBox=x0,y0,z0,x1,y1,z1)
+                var np = new List<Vector3>();
+                var nt = new List<int>();
+                var no = new List<int>();
+                foreach (CraftPart op in parts)
+                {
+                    if (op == decal || targets.Contains(op) && !EndIntake(op) || op.Name == "ablativeDecal") continue;
+                    // 1.13 as the module's CollectNeighbors: no landing gear, struts or accessories, only parts whose bounds come within 0.35 m
+                    Node oc = partConfigs[Norm(op.Name)].part;
+                    if (op.Parent == decal.Parent && IsAccessory(op) && oc.Values.Count(kv => kv.Key.StartsWith("node_stack_")) < 2) continue;
+                    if (oc.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleWheelBase") || oc.Get("module") == "CompoundPart") continue;
+                    var om = HullMeshes(op).ToList();
+                    Vector3 oLo = Vector3.one * 1e9f, oHi = -oLo, pLo = oLo, pHi = oHi;
+                    foreach (var hm in om) foreach (Vector3 q in hm.verts) { oLo = Vector3.Min(oLo, q); oHi = Vector3.Max(oHi, q); }
+                    foreach (var hm in HullMeshes(decal.Parent)) foreach (Vector3 q in hm.verts) { pLo = Vector3.Min(pLo, q); pHi = Vector3.Max(pHi, q); }
+                    if (Enumerable.Range(0, 3).Any(k => oLo[k] > pHi[k] + 0.35f || oHi[k] < pLo[k] - 0.35f)) continue;
+                    foreach (var (ov, ot, _) in om)
+                    {
+                        int st = np.Count;
+                        foreach (Vector3 q in ov) np.Add(decal.Xform.InverseApply(q));
+                        foreach (int k in ot) nt.Add(st + k);
+                    }
+                    while (no.Count < nt.Count / 3) no.Add(parts.IndexOf(op));
+                    if (overrides.ContainsKey("neighbors")) Console.WriteLine($"  neighbor {op.Name}");
+                }
+                if (overrides.TryGetValue("neighborBox", out string nbSpec))
+                {
+                    foreach (string boxStr in nbSpec.Split(';'))
+                    {
+                        float[] b = boxStr.Split(',').Select(Flt).ToArray();
+                        if (b.Length < 6) continue;
+                        int st = np.Count;
+                        Vector3 lo = new Vector3(b[0], b[1], b[2]), hi = new Vector3(b[3], b[4], b[5]);
+                        Vector3[] cv = {
+                            new Vector3(lo.x, lo.y, lo.z), new Vector3(hi.x, lo.y, lo.z), new Vector3(hi.x, hi.y, lo.z), new Vector3(lo.x, hi.y, lo.z),
+                            new Vector3(lo.x, lo.y, hi.z), new Vector3(hi.x, lo.y, hi.z), new Vector3(hi.x, hi.y, hi.z), new Vector3(lo.x, hi.y, hi.z)
+                        };
+                        foreach (Vector3 q in cv) np.Add(q);
+                        int[] ft = { 0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4, 2,3,7, 2,7,6, 0,4,7, 0,7,3, 1,2,6, 1,6,5 };
+                        foreach (int k in ft) nt.Add(st + k);
+                        while (no.Count < nt.Count / 3) no.Add(-1 - st);
+                    }
+                }
+                if (nt.Count >= 3) { s.NeighborPos = np.ToArray(); s.NeighborTri = nt.ToArray(); s.NeighborOwner = no.ToArray(); }
             }
             if (overrides.ContainsKey("flat")) // the module's stand-in when nothing is under the decal: a quad of the decal's size
             {
@@ -597,21 +755,31 @@ static class Program
                 tri = Vector3.Dot(Vector3.Cross(pos[1] - pos[0], pos[2] - pos[0]), n) >= 0 ? new List<int> { 0, 1, 2, 0, 2, 3 } : new List<int> { 0, 2, 1, 0, 3, 2 };
                 owner = new List<int> { 0, 0 };
             }
+            // 1.13: coverHeight=1..100 (key or craft) as the module (HeightCut); it was ignored here before
+            Vector4? heightCut = HeightCut(pos, tri, owner, n, f("100", "coverHeight"), IsWing(decal.Parent));
+            if (heightCut is Vector4 hcMain) s.CutPlanes = (s.CutPlanes ?? new Vector4[0]).Append(hcMain).ToArray();
+            mxObjects.Clear();
             long mem0 = GC.GetTotalMemory(true);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            // 1.8 smooth hull, as ModuleAblativeDecal.Work: 1 = forced fit, auto = only round parts
-            // as the module: auto only without a cockpit cover, on a parent without flaps/doors or inflatables
-            if (smoothMode == "auto" && (cover || bodyName.Any(nm => nm.StartsWith(targets[0].Name + "/")) ||
-                partConfigs[Norm(targets[0].Name)].part.Nodes.Any(m => m.Name == "MODULE" && ((m.Get("name") ?? "").Contains("Centrifuge") || (m.Get("name") ?? "").Contains("DeployableHabitat")))))
-                smoothMode = "0";
-            SurfaceIndex.SmoothHullResult smooth = smoothMode == "1" || smoothMode == "auto"
-                ? SurfaceIndex.BuildSmoothHull(pos.ToArray(), tri.ToArray(), owner.ToArray(), 0, s.TankAxis, s.TankCenter, smoothMode == "1")
-                : null;
-            if (smooth != null) { pos = smooth.Pos.ToList(); tri = smooth.Tri.ToList(); owner = smooth.Owner.ToList(); s.SmoothAxisLock = true; s.FillHull = str("on", "fill") != "off"; } // 1.9 as the module: dark joint bed
+            // 1.13 as ModuleAblativeDecal.Work: auto = smooth cylinder on straight round barrels; 1 = by hand, exact mesh where it cannot fit; force = always
+            SurfaceIndex.SmoothHullResult smooth = null;
+            if (!cover && smoothMode != "0")
+            {
+                bool moving = bodyName.Any(nm => nm.StartsWith(targets[0].Name + "/")) || TraitsOf(partConfigs[Norm(targets[0].Name)].part).Moves;
+                HullShape hull = PartPredictor.Shape(pos.ToArray(), tri.ToArray(), owner.ToArray(), s.TankAxis, s.TankCenter, moving);
+                if (smoothMode == "force" || (smoothMode == "auto" ? hull.Barrel : hull.Round)) { smooth = hull.Skin; s.TankCenter = hull.Center; }
+                Console.WriteLine($"  hull shape: {(hull.Barrel ? "barrel" : hull.Why)}, around {hull.Around:F2}, lobes {hull.Lobes:F3}, recessed {hull.Recessed:F2}, bulge {hull.Bulge:F0}, straight {hull.Straight:F2}, narrow {hull.Narrow:F2}");
+            }
+            Vector3[] sPos = pos.ToArray();
+            int[] sTri = tri.ToArray();
+            int[] sOwner = owner.ToArray();
+            if (smooth != null) { sPos = smooth.Pos; sTri = smooth.Tri; sOwner = smooth.Owner; s.SmoothAxisLock = true; s.FillHull = str("on", "fill") != "off"; } // 1.9 as the module: dark joint bed
             if (smoothMode != "0") Console.WriteLine($"  smooth hull ({smoothMode}): {(smooth != null ? $"on, {smooth.Radius.Length} rings, r {smooth.Radius.Min():F3}..{smooth.Radius.Max():F3} m, {smooth.ProtrusionTri.Length / 3} protrusion tris" : "off (not round / too small)")}");
             if (smooth != null && overrides.ContainsKey("hullprof")) // hullprof=1: envelope radius per ring (debug)
                 Console.WriteLine("  profile " + string.Join(" ", smooth.SliceY.Select((y, i) => $"{y:F2}:{smooth.Radius[i]:F3}")));
-            var surface = new SurfaceIndex(pos.ToArray(), tri.ToArray(), Vector3.zero, reach, Mathf.Max(s.TileSize * 0.5f, 0.05f), Mathf.Clamp(s.TileSize * 0.4f, 0.02f, 0.3f), owner.ToArray());
+            var surface = new SurfaceIndex(sPos, sTri, Vector3.zero, reach, Mathf.Max(s.TileSize * 0.5f, 0.05f), Mathf.Clamp(s.TileSize * 0.4f, 0.02f, 0.3f), sOwner);
+            if (str(null, "jobs") is string jobDir) { JobFile.Compare(jobDir, decal.Id, decal.Parent.Name, s, n, u, v, sPos, sTri, sOwner); continue; }
+            if (str(null, "job") is string jobFile) surface = JobFile.Load(jobFile, s, ref n, ref u, ref v, ref sPos, ref sTri, ref sOwner);
             long indexMs = watch.ElapsedMilliseconds;
             var outlines = new List<TileOutline>();
             Dl = decal.Xform.InverseApply;
@@ -624,11 +792,11 @@ static class Program
                 float best = 9f;
                 Vector3 altOrigin = Vector3.zero;
                 bool found = false;
-                for (int ft = 0; ft < owner.Count; ft++)
+                for (int ft = 0; ft < sOwner.Length; ft++)
                 {
-                    int o = owner[ft];
+                    int o = sOwner[ft];
                     if (s.Obstacle != null && o >= 0 && o < s.Obstacle.Length && s.Obstacle[o]) continue;
-                    Vector3 a = pos[tri[3 * ft]], b = pos[tri[3 * ft + 1]], c = pos[tri[3 * ft + 2]];
+                    Vector3 a = sPos[sTri[3 * ft]], b = sPos[sTri[3 * ft + 1]], c = sPos[sTri[3 * ft + 2]];
                     Vector3 fn = Vector3.Cross(b - a, c - a);
                     if (fn.sqrMagnitude < 1e-16f || Vector3.Dot(fn.normalized, n) <= 0.35f) continue;
                     Vector3 mid = (a + b + c) / 3;
@@ -645,8 +813,15 @@ static class Program
                 Console.WriteLine($"  protrusion skin: {(skin != null ? skin.BinTriangles.Sum(b => b.Length) / 3 : 0)} tris wrapped");
             }
             watch.Stop();
-            if (str(null, "bake") is string bakeFile) // pre-made cover (DESIGN-v11): the tiles in the parent's part space
+            void Bake(string bakeFile) // pre-made cover (DESIGN-v11): the tiles in the parent's part space
             {
+                // 1.13: named after the part, on a ReStock model after that model (ModuleAblativeDecal.PremadeCover); with spots of the hull under its tiles
+                string model = (partConfigs[Norm(decal.Parent.Name)].part.Nodes.FirstOrDefault(c => c.Name == "MODEL")?.Get("model") ?? "").Trim();
+                bakeFile = bakeFile.Replace("{cover}", model.StartsWith("ReStock/") ? Path.GetFileName(model) : decal.Parent.Name.Replace('.', '_'));
+                var spots = new List<Vector3>();
+                for (int i = 0; i < 64; i++)
+                    if (outlines.Count > 0 && outlines[(int)((long)i * outlines.Count / 64)] is TileOutline o && surface.Raycast(o.Center + o.N * 0.05f, -o.N, 0.15f, 0.2f, out SurfaceHit spot, false)) spots.Add(spot.P);
+                r.HullPoints = spots.ToArray();
                 Xform px = decal.Parent.Xform, dx = decal.Xform;
                 Quaternion q = new Quaternion(-px.Rot.x, -px.Rot.y, -px.Rot.z, px.Rot.w) * dx.Rot;
                 Vector3 ex = q * Vector3.right, ey = q * Vector3.up, ez = q * Vector3.forward, t = px.InverseApply(dx.Pos);
@@ -657,6 +832,7 @@ static class Program
                 using (var fs = File.Create(bakeFile)) CoverMesh.Write(fs, CoverMesh.Transform(r, m));
                 Console.WriteLine($"  baked {bakeFile}: {r.TileCount} tiles, {r.CoveredArea:F2} m2, {new FileInfo(bakeFile).Length / 1024} KiB");
             }
+            if (!overrides.ContainsKey("validateCover") && str(null, "bake") is string rawFile) Bake(rawFile);
             if (str(null, "loadBaked") is string lb) // show a pre-made cover file as the module loads it (part space -> decal space)
             {
                 Xform px = decal.Parent.Xform, dx = decal.Xform;
@@ -712,11 +888,17 @@ static class Program
                 var foot = new List<Vector3>();
                 for (int i = 0; i < tileTris; i++) foot.Add(decal.Xform.InverseApply(fr.Apply(op[ot[i]])));
                 if (!cover && !overrides.ContainsKey("ovAll") && !(doorFallback && g == parentMoving) && !TileBuilder.CoverReaches(r, foot, 2 * s.TileSize + 0.05f)) { Console.WriteLine($"  overlay {groups[g].name}: not reached by the cover, bare"); continue; }
-                if (doorSkinGroup.Contains(g)) // 1.9 as the module: radial service bay doors, closed outer skin within Max wrap and cuts
+                // 1.12.3 as the module (OnFarSide): an object on the hull side turned away from the decal stays bare
+                if (s.MaxWrapDeg < 150 && g != parentMoving && !doorSkinGroup.Contains(g) && SurfaceIndex.OnFarSide(op.ToArray(), ot.ToArray(), ow.ToArray(), obst, Vector3.zero, fr.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized))
+                { Console.WriteLine($"  overlay {groups[g].name}: on the far side of the hull, bare"); continue; }
+                os.IntakeSkin = intakeGroups.Contains(g);
+                if (doorSkinGroup.Contains(g)) // bay doors, closed outer skin within Max wrap and cuts
                 {
                     os.Skin = true;
                     os.WrapOwner = obst.Select(x => !x).ToArray();
                     os.WrapN = fr.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized;
+                    os.TankAxis = fr.InverseApplyDir(decal.Xform.ApplyDir(s.TankAxis)).normalized;
+                    os.TankCenter = fr.InverseApply(decal.Xform.Apply(s.TankCenter));
                     os.MaxWrapDeg = s.MaxWrapDeg;
                     if (!cover && s.CutPlanes != null)
                         os.CutPlanes = s.CutPlanes.Select(c =>
@@ -726,14 +908,16 @@ static class Program
                             return new Vector4(on.x, on.y, on.z, -Vector3.Dot(on, op2));
                         }).ToArray();
                 }
-                else if (groupSkin[g]) { os.WrapN = fr.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized; os.Skin = true; os.GearSkin = mine.Any(gearBody.Contains); if (os.GearSkin) { os.WrapOwner = obst.Select(x => !x).ToArray(); os.MaxWrapDeg = Flt(str("95", "gearWrap")); } } // gear, intakes: closed skin
+                else if (groupSkin[g]) { os.WrapN = fr.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized; os.Skin = true; os.GearSkin = mine.Any(gearBody.Contains); if (endGroups.Contains(g)) { os.WrapOwner = obst.Select(x => !x).ToArray(); os.TankAxis = fr.InverseApplyDir(decal.Xform.ApplyDir(s.TankAxis)).normalized; os.TankCenter = fr.InverseApply(decal.Xform.Apply(s.TankCenter)); os.MaxWrapDeg = s.MaxWrapDeg; if (heightCut is Vector4 hcEnd) os.CutPlanes = new[] { PlaneTo(hcEnd, decal.Xform, fr) }; } if (os.GearSkin) { os.WrapOwner = obst.Select(x => !x).ToArray(); os.MaxWrapDeg = Flt(str(gearOnWing.Contains(g) ? "95" : "140", "gearWrap")); if (gearFoot.TryGetValue(g, out Vector3 gf) && !cover) { Vector3 fl = fr.InverseApply(gf); float gm = (gearOnWing.Contains(g) ? 0.04f : 0.25f) / fr.Scale.x; os.CutPlanes = (os.CutPlanes ?? new Vector4[0]).Append(new Vector4(-os.WrapN.x, -os.WrapN.y, -os.WrapN.z, Vector3.Dot(fl, os.WrapN) - gm)).ToArray(); } } } // gear, intakes: closed skin; 1.12.3 as the module: only the decal side of the hull at the gear foot
                 else // doors, ramps, flaps, fins, winglets follow the decal's Max wrap and height (its turn only), as the module
                 {
                     os.Skin = !inw.Any(x => x);
                     os.WrapOwner = obst.Select(x => !x).ToArray();
                     os.WrapN = fr.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized;
-                    os.MaxWrapDeg = inw.Any(x => x) ? s.MaxWrapDeg : 150f;
-                    os.FillHull = groups[g].name.EndsWith("/shield"); // 1.7.2 as the module: the port's shield tip closed by the rim fill
+                    os.MaxWrapDeg = inw.Any(x => x) ? s.MaxWrapDeg : Mathf.Max(150f, s.MaxWrapDeg);
+                    if (!inw.Any(x => x) && !partConfigs[Norm(groups[g].Item1.Split('/')[0])].part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleAeroSurface")) os.FlatWrapDeg = s.MaxWrapDeg;
+                    os.FillHull = groups[g].name.EndsWith("/shield") || g == parentMoving && PortShield(targets[0]); // 1.7.2 as the module: the port's shield tip closed by the rim fill
+                    if (os.FillHull) os.Skin = true; // 1.12.3 as the module: the shield dome is one closed skin
                     // the stack faces as in the module, decal -> object space; 1.7.1: doors only (a winglet over the seam to the next part is
                     // tiled on both sides of it)
                     if (!cover && s.CutPlanes != null && inw.Any(x => x))
@@ -743,12 +927,15 @@ static class Program
                             Vector3 on = fr.InverseApplyDir(decal.Xform.ApplyDir(cn)).normalized, op2 = fr.InverseApply(decal.Xform.Apply(cp));
                             return new Vector4(on.x, on.y, on.z, -Vector3.Dot(on, op2));
                         }).ToArray();
+                    else if (!cover && heightCut is Vector4 hcOv) os.CutPlanes = new[] { TileBuilder.WholeDeck(PlaneTo(hcOv, decal.Xform, fr), op, ot, t => !obst[ow[t]], IsWing(decal.Parent)) }; // flaps, fins: the height cut only
                 }
                 TileResult orr = TileBuilder.BuildOverlay(op.ToArray(), ot.ToArray(), ow.ToArray(), obst, inw, os, oo);
+                if (overrides.ContainsKey("matrix")) mxObjects.Add(new MxObject { Name = groups[g].name, Frame = fr, R = orr, P = op.ToArray(), T = ot.ToArray(), W = ow.ToArray(), Tileable = tileTris, Inward = inw, S = os, N = fr.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized });
                 if (os.WrapOwner != null && !inw.Any(x => x) && oo.Count > 0)
                     Console.WriteLine($"  {groups[g].name}: {oo.Count(t => Vector3.Dot(t.N, os.WrapN) < -0.7f)} tiles facing the opposite side");
                 overlays.Add((groups[g].name + (os.Skin ? " skin" : "") + $" ({ow0.ElapsedMilliseconds} ms)", fr, orr, oo, op.ToArray(), ot.ToArray(), ow.ToArray(), tileTris, inw));
             }
+            if (overrides.ContainsKey("hash")) Console.WriteLine($"  HASH {OutputHash.Of(r, outlines, overlays.Select(x => x.r), overlays.Select(x => x.o)):x16}");
             if (overrides.ContainsKey("perf"))
             {
                 long mem1 = GC.GetTotalMemory(false);
@@ -780,6 +967,9 @@ static class Program
             Console.WriteLine($"  max gap under tile borders {(outlines.Count > 0 ? outlines.Max(t => t.MaxGap) : 0) * 1000:F1} mm, {over} tiles over {gapLimit * 1000:F1} mm" +
                               $" (inner sag max {(outlines.Count > 0 ? outlines.Max(t => t.MaxSag) : 0) * 1000:F1} mm)" +
                               (bodyName.Count > 1 ? $"; bodies [{string.Join(", ", bodyName.Select((b, i) => (bodyFlap[i] ? b + "*" : b) + ": " + (r.Parts.FirstOrDefault(p => p.Owner == i)?.TileAreaVectors.Length ?? 0) + " tiles"))}], tiles over a flap border {straddle}" : ""));
+            if (overrides.ContainsKey("validateCover") || overrides.ContainsKey("gapList"))
+                foreach (TileOutline t in outlines.Where(t => t.MaxGap > gapLimit || t.MaxSag > 2 * gapLimit))
+                    Console.WriteLine($"   high tile ({t.Center.x:F3},{t.Center.y:F3},{t.Center.z:F3}) border {t.MaxGap * 1000:F1} mm, inside {t.MaxSag * 1000:F1} mm");
             if (s.Regions != null && s.Regions.Length > 0) // DESIGN-v11 G2: tile corners outside every kept region and clip plane
             {
                 float Out(Vector3 q) => Mathf.Min(s.Regions.Min(rg => TileBuilder.RegionDist(rg, q, out _)), s.ClipPlanes != null && s.ClipPlanes.Length > 0 ? s.ClipPlanes.Min(c => c.x * q.x + c.y * q.y + c.z * q.z + c.w) : float.MaxValue);
@@ -796,13 +986,48 @@ static class Program
                 toPart = q => decal.Parent.Xform.InverseApply(decal.Xform.Apply(q));
                 maskCov = MaskCoverage(pos, tri, owner, bodyFlap, s, r, Out);
                 Console.WriteLine($"  mask coverage {maskCov * 100:F2}% of the visible hull inside the mask");
+                // 1.13: a capsule's gaps above are those to the wall TileBuilder.RingHull made; where the cover ends it must reach the real hull too:
+                // its lowest point within 8 cm (the strip's lip hangs out over its foot) may stand at most as high over the hull as a tile's edge
+                float air = 0;
+                if (s.Rings != null)
+                {
+                    // seen from outside, square to the axis: a point 2 cm inside the hull can lie next to a rib in there
+                    (Vector3 q, float up, float border) Stands(Vector3 q)
+                    {
+                        Vector3 d = Vector3.ProjectOnPlane(q - s.Rings.Center, s.Rings.Axis).normalized;
+                        float up = surface.Closest(q, 0.1f, Vector3.zero, -1.01f, out SurfaceHit h, false) ? Vector3.Dot(q - h.P, h.FaceN) : 0.1f;
+                        if (surface.Raycast(q + d * 0.03f, -d, 0.13f, 0.1f, out h, false)) up = Mathf.Min(up, Vector3.Dot(q - h.P, d));
+                        return (q, up, Mathf.Abs(Out(q - d * up)));
+                    }
+                    var edge = r.Parts.SelectMany(p => p.Vertices).Distinct().Select(Stands).Where(e => e.border < 0.08f).ToList();
+                    Vector3 worst = Vector3.zero;
+                    foreach (var (q, _, _) in edge.Where(e => e.border < 0.012f))
+                    {
+                        float low = edge.Where(e => (e.q - q).sqrMagnitude < 0.08f * 0.08f).Min(e => e.up);
+                        if (low > air) { air = low; worst = toPart(q); }
+                    }
+                    Console.WriteLine($"  air between the cover's border and the real hull {air * 1000:F1} mm, at part ({worst.x:F3},{worst.y:F3},{worst.z:F3})");
+                }
+                if (overrides.ContainsKey("validateCover") && str(null, "bake") is string checkedFile)
+                {
+                    // Reject a regression before replacing a working cover. The joint bed alone
+                    // can pass the coverage check even with a floating tile or a broken edge.
+                    int sagging = outlines.Count(t => t.MaxSag > 2 * gapLimit);
+                    if (!(maskCov >= 0.99f) || over > 0 || sagging > 0 || bad.Count > 0 || r.HitTileLimit || air > gapLimit)
+                    {
+                        Console.WriteLine($"  bake check FAILED: {over} high edges, {sagging} high interiors, {bad.Count} outside mask, tile limit={r.HitTileLimit}, border {air * 1000:F1} mm over the hull");
+                        return 1;
+                    }
+                    Bake(checkedFile);
+                }
             }
             if (outlines.Count > 0) // where the cover ends along u and v (decal space; DESIGN-v10 G2: the same for every pattern)
             {
                 var allPts = outlines.Where(t => t.Hull != null).SelectMany(t => t.Hull).ToList(); // the outline dropped onto the hull
                 if (s.FillHull && whole)
                 {
-                    bool[] side = surface.WrapMask(n, s.MaxWrapDeg, 25, 20);
+                    // 1.13: the mask is read per hull triangle; with the smooth hull "surface" has other triangles (crash on Size1p5_Tank_02, Size4_Tank_02)
+                    bool[] side = (smooth == null ? surface : new SurfaceIndex(pos.ToArray(), tri.ToArray(), Vector3.zero, reach, 0.06f, 0.02f, owner.ToArray())).WrapMask(n, s.MaxWrapDeg, 25, 20, s.WrapAxis(n));
                     float cov = MaskCoverage(pos, tri, owner, bodyFlap, s, r, q => -1f, side);
                     Console.WriteLine($"  coverage of tank side within wrap: {100f * cov:F2}%");
                 }
@@ -814,7 +1039,7 @@ static class Program
             {
                 var (cov, tot) = OverlayCoverage(ov.p, ov.t, ov.w, ov.inw, ov.tileable, ov.r, s.Thickness);
                 Func<Vector3, Vector3> toObj = q => ov.frame.InverseApply(decal.Xform.Apply(q));
-                float foot = FootGap(ov.p, ov.t, ov.w, ov.tileable, r, toObj, q => decal.Xform.InverseApply(ov.frame.Apply(q)), s, ov.frame.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized);
+                float foot = overrides.ContainsKey("matrix") ? -1 /* slow; HoleScan sees the foot too */ : FootGap(ov.p, ov.t, ov.w, ov.tileable, r, toObj, q => decal.Xform.InverseApply(ov.frame.Apply(q)), s, ov.frame.InverseApplyDir(decal.Xform.ApplyDir(n)).normalized);
                 long dig = 17;
                 foreach (TileOutline t in ov.o)
                     foreach (Vector3 q in t.Outline)
@@ -834,6 +1059,7 @@ static class Program
                 foreach (TileOutline t in outlines.OrderByDescending(t => t.MaxGap).Take(int.Parse(overrides["gaps"])))
                     Console.WriteLine($"   gap {t.MaxGap * 1000:F1} mm at ({t.A},{t.B}) centre ({t.Center.x:F3},{t.Center.y:F3},{t.Center.z:F3}) n ({t.N.x:F2},{t.N.y:F2},{t.N.z:F2}) partial={t.Partial}");
 
+            if (overrides.ContainsKey("matrix") && pos.Count > 0) MatrixMetrics(decal, s, r, outlines, pos.ToArray(), tri.ToArray(), owner.ToArray(), bodyGroup, n, cover, parts.Where(q => q.Name != "ablativeDecal" && !targets.Contains(q)).ToList());
             // scene: covered parts in grey (double sided), tiles textured, joints dark, undersides white (single sided)
             var scene = new List<Tri>();
             foreach (CraftPart p in targets) // only the covered parts, so nothing else blocks the view
@@ -847,9 +1073,15 @@ static class Program
                                 scene.Add(new Tri { A = kv[kt[i]], B = kv[kt[i + 1]], C = kv[kt[i + 2]], Kind = 5 });
                 }
             foreach (CraftPart p in overrides.ContainsKey("showAll") ? parts.Where(q => q.Name != "ablativeDecal") : targets) // showAll=1: also parts not covered (gear)
+                if (!(overrides.ContainsKey("addon") && IsAddon(p, decal)))
                 foreach (var (verts, tris, _) in HullMeshes(p, false))
                     for (int i = 0; i < tris.Length; i += 3)
                         scene.Add(new Tri { A = verts[tris[i]], B = verts[tris[i + 1]], C = verts[tris[i + 2]], Kind = 0 });
+            if (overrides.ContainsKey("matrix")) // the other parts of the scene, as in the game; Kind 9 = grey, not counted as visible hull
+                foreach (CraftPart p in parts.Where(q => q.Name != "ablativeDecal" && !targets.Contains(q)))
+                    foreach (var (verts, tris, _) in HullMeshes(p, false))
+                        for (int i = 0; i < tris.Length; i += 3)
+                            scene.Add(new Tri { A = verts[tris[i]], B = verts[tris[i + 1]], C = verts[tris[i + 2]], Kind = 9 });
             if (str(null, "hullTex") is string htFile) // hullTex=<.dds of the parent>: the parent drawn with its texture (windows)
             {
                 hullTex = Texture.LoadDds(htFile);
@@ -860,7 +1092,7 @@ static class Program
                         foreach (int[] sm in m.Submeshes)
                             for (int i = 0; i + 2 < sm.Length; i += 3)
                             {
-                                Vector3 Lift(Vector3 q) => q + (q - decal.Parent.Xform.Pos).normalized * 0.002f;
+                                Vector3 Lift(Vector3 q) => q + (q - decal.Parent.Xform.Pos).normalized * 0.0007f; // under the joint bed (1.5 mm)
                                 scene.Add(new Tri { A = Lift(w.Apply(m.Vertices[sm[i]])), B = Lift(w.Apply(m.Vertices[sm[i + 1]])), C = Lift(w.Apply(m.Vertices[sm[i + 2]])),
                                     UA = m.Uv[sm[i]], UB = m.Uv[sm[i + 1]], UC = m.Uv[sm[i + 2]], Kind = 6 });
                             }
@@ -939,22 +1171,43 @@ static class Program
                         scene.Add(new Tri { A = Cn(q[0]), B = Cn(q[2]), C = Cn(q[3]), Kind = 5 });
                     }
                 }
+            string rccFile = Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "Textures", shape == TileShape.Hex ? "RccHex.png" : "RccSquare.png");
+            string capFile = Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "Textures", shape == TileShape.Hex ? "RccCapHex.png" : "RccCapSquare.png");
+            carbonTex = File.Exists(rccFile) ? Texture.Load(rccFile) : null;
+            carbonCapTex = File.Exists(capFile) ? Texture.Load(capFile) : carbonTex;
+            int cKind = cover && s.EdgeRccWidth <= 0 ? 8 : 7; // cockpit caps: RccCap texture; the Mk3 edge strip and borders: RccSquare/RccHex
             foreach (PartTiles pt in overrides.ContainsKey("bare") ? new PartTiles[0] : r.Parts) // bare=1: hull only
             {
                 int before = scene.Count;
                 for (int b = 0; b < pt.BinTriangles.Length; b++) AddTris(scene, pt, pt.BinTriangles[b], decal.Xform, 1, b);
+                if (pt.CarbonBinTriangles != null)
+                    for (int b = 0; b < pt.CarbonBinTriangles.Length; b++)
+                    {
+                        int c0 = scene.Count;
+                        AddTris(scene, pt, pt.CarbonBinTriangles[b], decal.Xform, classicCaps ? 1 : cKind, b);
+                        if (!classicCaps) continue;
+                        // as the module's classic material: every UV on the plain ceramic texel of atlas cell 0,0
+                        Vector2 plain = s.UvMode == UvMode.Atlas ? new Vector2(0.5f / Math.Max(1, s.AtlasCols), 0.625f / Math.Max(1, s.AtlasRows)) : new Vector2(0.5f, 0.5f);
+                        for (int i = c0; i < scene.Count; i++) { Tri tt = scene[i]; tt.UA = tt.UB = tt.UC = plain; scene[i] = tt; }
+                    }
                 if (overrides.ContainsKey("tint") && pt.Owner < bodyFlap.Count && bodyFlap[pt.Owner])
                     for (int i = before; i < scene.Count; i++) { Tri tt = scene[i]; tt.Tint = true; scene[i] = tt; }
                 AddTris(scene, pt, pt.JointTriangles, decal.Xform, 2, 0);
                 AddTris(scene, pt, pt.BackTriangles, decal.Xform, 3, 0);
             }
-            if (!overrides.ContainsKey("showAll")) scene.AddRange(gearScene); // retracted gear (showAll draws the default pose)
+            if (!overrides.ContainsKey("showAll") && !overrides.ContainsKey("addon")) scene.AddRange(gearScene); // retracted gear (showAll draws the default pose)
+            int mainEnd = scene.Count; // addon=1: the main cover's tiles are scene[0..mainEnd)
             if (overrides.ContainsKey("ovOnly")) // ovOnly=1: only the overlay objects (their tiled bodies) and their tiles
             {
                 scene.Clear();
                 foreach (var ov in overlays)
                     for (int i = 0; i + 2 < ov.tileable; i += 3)
                         scene.Add(new Tri { A = ov.frame.Apply(ov.p[ov.t[i]]), B = ov.frame.Apply(ov.p[ov.t[i + 1]]), C = ov.frame.Apply(ov.p[ov.t[i + 2]]), Kind = 0 });
+            }
+            if (overrides.ContainsKey("colliders"))
+            {
+                ColliderReport(label, r, decal.Xform, surface, scene);
+                foreach (var ov in overlays) ColliderReport(ov.name, ov.r, ov.frame, new SurfaceIndex(ov.p, ov.t, Vector3.zero, ov.p.Max(q => q.magnitude) + 1, 0.05f, 0.02f, ov.w), scene);
             }
             foreach (var ov in overrides.ContainsKey("bare") ? overlays.Take(0) : overlays)
                 foreach (PartTiles pt in ov.r.Parts)
@@ -965,11 +1218,14 @@ static class Program
                         for (int i = before; i < scene.Count; i++) { Tri tt = scene[i]; tt.Tint = true; scene[i] = tt; }
                     AddTris(scene, pt, pt.JointTriangles, ov.frame, 2, 0);
                     AddTris(scene, pt, pt.BackTriangles, ov.frame, 3, 0);
+                    if (pt.CarbonBinTriangles != null)
+                        for (int b = 0; b < pt.CarbonBinTriangles.Length; b++) AddTris(scene, pt, pt.CarbonBinTriangles[b], ov.frame, 7, b); // (an overlay has no caps)
                 }
 
+            if (overrides.ContainsKey("addon")) AddonScene(scene, mainEnd, parts, decal);
             if (overrides.ContainsKey("acc")) // acc=1: tiles of the decals rendered before are drawn as well (seams between parts)
             {
-                var mine = scene.Where(q => q.Kind >= 1 && q.Kind <= 3).ToList();
+                var mine = scene.Where(q => (q.Kind >= 1 && q.Kind <= 3) || q.Kind == 7 || q.Kind == 8).ToList();
                 scene.AddRange(accTiles);
                 accTiles.AddRange(mine);
             }
@@ -1087,6 +1343,26 @@ static class Program
                     atList[$"ov{k + 1}{sfx}"] = (lo3 + hi3) / 2;
                 }
             }
+            if (overrides.ContainsKey("matrix")) // the largest holes on the hull and on a glued or moving object
+                foreach (var (nm, p, hn, hr) in new[] { ("hole", mxHole, mxHoleN, mxHoleR), ("holeov", mxOvHole, mxOvHoleN, mxOvHoleR) })
+                    if (hn != Vector3.zero) { viewList.Add((nm, (hn + 0.25f * vW).normalized, Mathf.Max(0.8f, 8 * hr))); atList[nm] = p; }
+            if (overrides.ContainsKey("addon")) // a (oblique), s (grazing), t (straight): the first add-on, close up
+                foreach (CraftPart p in parts.Where(q => IsAddon(q, decal)).Take(1))
+                {
+                    var at3 = AddonTris(p);
+                    if (at3.Count == 0) break;
+                    Vector3 lo4 = Vector3.one * 1e9f, hi4 = -lo4;
+                    foreach (var (a3, b3, c3) in at3) { lo4 = Vector3.Min(lo4, Vector3.Min(a3, Vector3.Min(b3, c3))); hi4 = Vector3.Max(hi4, Vector3.Max(a3, Vector3.Max(b3, c3))); }
+                    float[] an = (partConfigs[Norm(p.Name)].part.Get("node_attach") ?? "0,0,0,0,-1,0").Split(',').Select(Flt).ToArray();
+                    Vector3 o3 = -p.Xform.ApplyDir(Inward(new Vector3(an[3], an[4], an[5]))).normalized;
+                    Vector3 side3 = Vector3.Cross(o3, Mathf.Abs(o3.y) < 0.9f ? Vector3.up : Vector3.right).normalized, up3 = Vector3.Cross(side3, o3);
+                    float d3 = Mathf.Max(0.9f, 1.9f * (hi4 - lo4).magnitude) * Flt(Str("1", "addonZoom"));
+                    foreach (var (nm, d) in new[] { ("a", (o3 * 0.75f - up3 * 0.45f + side3 * 0.45f).normalized), ("s", (o3 * 0.22f + side3 - up3 * 0.25f).normalized), ("t", o3) })
+                    {
+                        viewList.Add((nm, d, d3));
+                        atList[nm] = (lo4 + hi4) / 2;
+                    }
+                }
             views = viewList.ToArray();
             string[] wanted = (str("front,left,right,top,close,macro", "views") + (dirs != null ? "," + string.Join(",", dirs.Split(';').Select(e => e.Split(':')[0])) : "")).Split(',');
             bool mark = overrides.ContainsKey("mark");
@@ -1104,7 +1380,66 @@ static class Program
                 }
             Console.WriteLine($"  hull visible inside the tiled area (px): {string.Join(" ", leaks)}");
         }
+        if (overrides.ContainsKey("craftView") && accTiles.Count > 0)
+        {
+            var craftScene = new List<Tri>();
+            Vector3 lo = Vector3.one * 1e9f, hi = -lo;
+            string[] skipVis = overrides.TryGetValue("skipVisual", out string sv) ? sv.Split(',') : new string[0];
+            foreach (CraftPart cp in parts)
+            {
+                if (cp.Name == "ablativeDecal" || cp.Name.Contains("launchClamp")) continue;
+                if (skipVis.Any(k => cp.Name.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                foreach (var (mv, mt, _) in HullMeshes(cp))
+                {
+                    for (int i = 0; i + 2 < mt.Length; i += 3)
+                    {
+                        Vector3 a = mv[mt[i]], b = mv[mt[i + 1]], c = mv[mt[i + 2]];
+                        craftScene.Add(new Tri { A = a, B = b, C = c, Kind = 0 });
+                    }
+                }
+            }
+            foreach (Tri t in accTiles)
+            {
+                craftScene.Add(t);
+                lo = Vector3.Min(lo, Vector3.Min(t.A, Vector3.Min(t.B, t.C)));
+                hi = Vector3.Max(hi, Vector3.Max(t.A, Vector3.Max(t.B, t.C)));
+            }
+            Vector3 mid = (lo + hi) * 0.5f;
+            float ext = (hi - lo).magnitude;
+            float d = 0.62f * ext / Mathf.Tan(20 * Mathf.Deg2Rad) + 0.5f;
+            string texDir = Path.Combine(Directory.GetCurrentDirectory(), "GameData", "AblatorDecals", "Textures");
+            string shName = overrides.TryGetValue("shape", out string shOv) ? shOv : "Square";
+            string tf = Path.Combine(texDir, shName + "Black.png");
+            Texture cTex = File.Exists(tf) ? Texture.Load(tf) : null;
+            string rf = Path.Combine(texDir, shName == "Hex" ? "RccHex.png" : "RccSquare.png");
+            if (File.Exists(rf)) carbonTex = Texture.Load(rf);
+            string cf = Path.Combine(texDir, shName == "Hex" ? "RccCapHex.png" : "RccCapSquare.png");
+            carbonCapTex = File.Exists(cf) ? Texture.Load(cf) : carbonTex;
+            // belly view (in VAB/SPH crafts usually have belly along +Z or -Z or -Y; render both +Z and -Y plus angled + wing closeup)
+            Vector3 bellyDir = overrides.TryGetValue("bellyDir", out string bd) ? Vec(bd).normalized : Vector3.forward;
+            Vector3 upDir = overrides.TryGetValue("craftUp", out string cu) ? Vec(cu).normalized : Vector3.up;
+            Vector3 sideDir = Vector3.Cross(upDir, bellyDir).normalized;
+            Render(craftScene, cTex, mid + bellyDir * d, mid, upDir, Path.Combine(outDir, "craft-belly.png"), "craft belly (all decals)", false);
+            Render(craftScene, cTex, mid + (bellyDir * 0.72f + sideDir * 0.58f + upDir * 0.35f).normalized * (d * 0.85f), mid, upDir, Path.Combine(outDir, "craft-angle.png"), "craft 3/4 angle", false);
+            // Zoom onto one wing (sideDir * 0.32 * ext)
+            Vector3 wingMid = mid + sideDir * (ext * 0.20f) - upDir * (ext * 0.08f);
+            Render(craftScene, cTex, wingMid + (bellyDir * 0.88f + sideDir * 0.35f + upDir * 0.25f).normalized * (d * 0.42f), wingMid, upDir, Path.Combine(outDir, "craft-wing.png"), "craft wing seam closeup", false);
+            Render(craftScene, cTex, mid + (bellyDir * 0.55f + sideDir * 0.80f).normalized * (d * 0.55f), mid, upDir, Path.Combine(outDir, "craft-hull.png"), "craft fuselage & wing root", false);
+            if (overrides.TryGetValue("craftDirs", out string cds)) // craftDirs=name:dx,dy,dz:metres:x,y,z;...: more views of the whole craft, vessel space
+                foreach (string[] e in cds.Split(';').Select(e => e.Split(':')))
+                    Render(craftScene, cTex, Vec(e[3]) + Vec(e[1]).normalized * Flt(e[2]), Vec(e[3]), upDir, Path.Combine(outDir, $"craft-{e[0]}.png"), e[0], false);
+        }
         return 0;
+    }
+
+    // as the module: RCC "Auto" (wings, fins, strakes), and with controls everything whose edge counts as a wing edge
+    static bool IsWingCraftPart(CraftPart cp, bool includeControls = false)
+    {
+        if (cp == null || !partConfigs.TryGetValue(Norm(cp.Name), out var cfg)) return false;
+        PartTraits t = TraitsOf(cfg.part);
+        if (includeControls && t.IsControlSurface && !t.IsCommand && !t.IsCargoBay && !t.IsIntake) return true;
+        var (pos, tri, owner) = Hull(cp);
+        return PartPredictor.PredictCarbonBorder(t, pos, tri, owner);
     }
 
     // ---------- cockpit mask (DESIGN-v11 G2/G3) ----------
@@ -1119,7 +1454,7 @@ static class Program
     {
         gameData = args[1];
         overrides = args.Skip(5).Select(a => a.Split(new[] { '=' }, 2)).ToDictionary(a => a[0], a => a[1]);
-        LoadConfigCache(Path.Combine(gameData, "ModuleManager.ConfigCache"));
+        LoadConfigCache(overrides != null && overrides.TryGetValue("cache", out string cacheFile) ? cacheFile : Path.Combine(gameData, "ModuleManager.ConfigCache")); // cache=<file>: a ModuleManager.ConfigCache elsewhere
         var part = new CraftPart(Node.Parse($"PART\n{{\npart = {args[2]}_1\npos = 0,0,0\nrot = 0,0,0,1\nattm = 0\n}}\n").Nodes[0]);
         Texture tex = Texture.LoadDds(args[3]);
         float cell = Flt(Str("0.015", "cell")), lo = Flt(Str("0.22", "lo")), hi = Flt(Str("0.66", "hi")), satMax = Flt(Str("0.12", "sat"));
@@ -1371,11 +1706,71 @@ static class Program
             int o = tp.Count;
             tp.AddRange(pt.Vertices.Select(map));
             foreach (int[] b in pt.BinTriangles) tt.AddRange(b.Select(i => i + o));
+            if (pt.CarbonBinTriangles != null) foreach (int[] b in pt.CarbonBinTriangles) tt.AddRange(b.Select(i => i + o)); // RCC strip and caps cover too
             tt.AddRange(pt.JointTriangles.Select(i => i + o));
         }
         if (tt.Count == 0) return null;
         float rad = tp.Max(q => q.magnitude) + 1;
         return new SurfaceIndex(tp.ToArray(), tt.ToArray(), Vector3.zero, rad, 0.05f, 0.02f);
+    }
+
+    // colliders=1: how far the flight colliders stand off what one can see (tiles, RCC, hull): the largest distance and the area of their
+    // outer faces more than 5 cm away. Their edges are drawn in magenta: a Kerbal walks on them, so none may hang in the air.
+    static void ColliderReport(string name, TileResult r, Xform x, SurfaceIndex hull, List<Tri> scene)
+    {
+        SurfaceIndex tiles = TileIndex(r, q => q);
+        float worst = 0, off = 0, all = 0;
+        Vector3 where = Vector3.zero;
+        int boxes = 0;
+        var size = new List<float>();
+        float Away(Vector3 q)
+        {
+            float d = 0.2f;
+            if (tiles != null && tiles.Closest(q, 0.2f, Vector3.zero, -1.01f, out SurfaceHit h, false)) d = (q - h.P).magnitude;
+            if (hull != null && hull.Closest(q, d, Vector3.zero, -1.01f, out h, false)) d = Mathf.Min(d, (q - h.P).magnitude);
+            return d;
+        }
+        void Line(Vector3 a, Vector3 b, Vector3 n)
+        {
+            Vector3 side = Vector3.Cross(b - a, n).normalized * 0.004f;
+            foreach (Vector3 w in new[] { side, n * 0.004f })
+            {
+                scene.Add(new Tri { A = x.Apply(a - w), B = x.Apply(b - w), C = x.Apply(b + w), Kind = 5 });
+                scene.Add(new Tri { A = x.Apply(a - w), B = x.Apply(b + w), C = x.Apply(a + w), Kind = 5 });
+            }
+        }
+        foreach (TileBuilder.Box b in r.Colliders)
+        {
+            Vector3[] v = b.Hull;
+            if (v == null)
+            {
+                boxes++;
+                Vector3 rt = Vector3.Cross(b.Up, b.Forward) * b.Size.x / 2, u = b.Up * b.Size.y / 2, f = b.Forward * b.Size.z / 2;
+                v = new[] { -rt - u - f, rt - u - f, rt + u - f, -rt + u - f, -rt - u + f, rt - u + f, rt + u + f, -rt + u + f }.Select(q => b.Center + q).ToArray();
+            }
+            int m = v.Length / 2;
+            size.Add(Enumerable.Range(1, Math.Max(0, m - 2)).Sum(i => Vector3.Cross(v[i] - v[0], v[i + 1] - v[0]).magnitude / 2));
+            for (int i = 0; i < m; i++) { int j = (i + 1) % m; Line(v[i], v[j], b.Forward); Line(v[m + i], v[m + j], b.Forward); Line(v[i], v[m + i], (v[j] - v[i]).normalized); }
+            for (int i = 1; i + 1 < m; i++)
+            {
+                Vector3 o = v[m], e1 = v[m + i] - o, e2 = v[m + i + 1] - o;
+                float area = Vector3.Cross(e1, e2).magnitude / 2;
+                int n = Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(e1.magnitude, e2.magnitude) / 0.08f), 1, 20);
+                for (int p = 0; p <= n; p++)
+                    for (int q = 0; p + q <= n; q++)
+                    {
+                        Vector3 at = o + e1 * ((float)p / n) + e2 * ((float)q / n);
+                        float d = Away(at), dA = area / ((n + 1) * (n + 2) / 2);
+                        all += dA;
+                        if (d > 0.05f) off += dA;
+                        if (d > worst) { worst = d; where = at; }
+                    }
+            }
+        }
+        Vector3 wp = x.Apply(where);
+        size.Sort((a, b) => b.CompareTo(a));
+        int For(float share) { float sum = 0; int k = 0; while (k < size.Count && sum < share * size.Sum()) sum += size[k++]; return k; }
+        Console.WriteLine($"  COL {name}: {r.Colliders.Length} colliders, {boxes} plain boxes, farthest {worst * 1000:F0} mm off at ({wp.x:F2},{wp.y:F2},{wp.z:F2}), {off:F3} of {all:F2} m2 more than 5 cm off; {For(0.8f)} hold 80 %, {For(0.9f)} 90 %, {For(0.95f)} 95 %");
     }
 
     // DESIGN-v11 G1: area of the object's outer skin (its first tileable/3 triangles; faces whose normal ray hits anything within
@@ -1424,6 +1819,7 @@ static class Program
     // DESIGN-v11 G1: the main cover at the object's foot: hull points of the main bodies within 10 cm of the object that are
     // neither under the object nor under a tile but have main tiles within 1.5 tiles; the largest distance of such a point to the
     // object (the bare strip between cover and foot). -1 if there is none.
+    static bool ReStock => !overrides.ContainsKey("stock") && Directory.Exists(Path.Combine(gameData, "ReStock")); // 1.13: which CockpitCover.cfg nodes count, :NEEDS[ReStock] or :NEEDS[!ReStock]
     static float maskCov = -1;
     static Func<Vector3, Vector3> toPart;
     static float MaskCoverage(List<Vector3> p, List<int> t, List<int> w, List<bool> flap, TileSettings s, TileResult r, Func<Vector3, float> outOfMask, bool[] tankFaces = null)
@@ -1455,7 +1851,13 @@ static class Program
                         Vector3 d = q - s.KeepOut[k];
                         kept = Enumerable.Range(1, 3).All(e => Mathf.Abs(Vector3.Dot(d, s.KeepOut[k + e].normalized)) < s.KeepOut[k + e].magnitude + 0.02f);
                     }
-                    if (kept || hull.Raycast(q + n * 0.01f, n, 0.3f, -1.01f, out _, false)) continue; // keep-out or hidden (recess, seam)
+                    if (kept || hull.Raycast(q + n * 0.01f, n, s.Rings != null ? 3f : 0.3f, -1.01f, out _, false)) continue; // keep-out or hidden (recess, seam; 1.13: a capsule's inner walls)
+                    if (s.Rings != null) // 1.13: a capsule's outer wall only, not the inside of an open skirt
+                    {
+                        Vector3 off = Vector3.ProjectOnPlane(q - s.Rings.Center, s.Rings.Axis).normalized;
+                        if (Vector3.Dot(off, n) < 0.35f || hull.Raycast(q + n * 0.01f, off, 3f, -1.01f, out _, false)) continue;
+                    }
+                    if (s.Rings != null && tiles != null && tiles.Closest(q, 0.1f, Vector3.zero, -1.01f, out SurfaceHit top, false) && Vector3.Dot(q - top.P, top.FaceN) > 0.01f) continue; // 1.13: handrails stand out of a capsule's tiles
                     tot += dA;
                     if (tiles != null && tiles.Raycast(q + n * (s.Thickness + 0.05f), -n, s.Thickness + 0.06f, -1.01f, out _, false)) cov += dA;
                     else if (overrides.ContainsKey("maskHoles") && rnd.Next(int.Parse(overrides["maskHoles"])) == 0) { Vector3 pq = toPart(q), pn = (toPart(q + n * 0.1f) - pq) * 10; Console.WriteLine($"   hole at part ({pq.x:F3},{pq.y:F3},{pq.z:F3}) n=({pn.x:F2},{pn.y:F2},{pn.z:F2})"); }
@@ -1532,6 +1934,9 @@ static class Program
     {
         side.y = 0;
         side.Normalize();
+        // 1.13: part/variant
+        string[] variant = names.Select(n => n.Contains("/") ? $"moduleVariantName = {n.Substring(n.IndexOf('/') + 1)}\n" : "").ToArray();
+        names = names.Select(n => n.Split('/')[0]).ToArray();
         var sb = new System.Text.StringBuilder();
         var placed = new List<CraftPart>();
         var ys = new List<float>();
@@ -1547,13 +1952,18 @@ static class Program
             ranges.Add((y + bottom, y + top));
             y += bottom;
         }
+        if (float.IsNaN(decalY)) // mid: half way up the first part's hull
+        {
+            var hy = HullMeshes(new CraftPart(Node.Parse($"PART\n{{\npart = {names[0]}_1\npos = 0,0,0\nrot = 0,0,0,1\nattm = 0\n{variant[0]}}}\n").Nodes[0])).SelectMany(m => m.verts).Select(q => q.y).ToList();
+            decalY = (hy.Min() + hy.Max()) / 2;
+        }
         int host = Enumerable.Range(0, names.Length).FirstOrDefault(i => decalY >= ranges[i].lo && decalY <= ranges[i].hi);
         var links = Enumerable.Range(0, names.Length).Select(_ => new List<string>()).ToList();
         for (int i = 0; i < names.Length; i++)
         {
             if (i + 1 < names.Length) links[i].Add($"{names[i + 1]}_{i + 2}");
             if (i == host) links[i].Add("ablativeDecal_99");
-            placed.Add(new CraftPart(Node.Parse($"PART\n{{\npart = {names[i]}_{i + 1}\npos = 0,{ys[i].ToString(CultureInfo.InvariantCulture)},0\nrot = 0,0,0,1\nattm = 0\n}}\n").Nodes[0]));
+            placed.Add(new CraftPart(Node.Parse($"PART\n{{\npart = {names[i]}_{i + 1}\npos = 0,{ys[i].ToString(CultureInfo.InvariantCulture)},0\nrot = 0,0,0,1\nattm = 0\n{variant[i]}}}\n").Nodes[0]));
         }
         // surface point on +X at decalY: cast from outside towards the axis over all stack meshes
         var pos = new List<Vector3>();
@@ -1580,7 +1990,7 @@ static class Program
                 Node gc = partConfigs[Norm(f[0])].part;
                 string[] na = (gc.Get("node_attach") ?? "0,0,0,0,-1,0").Split(',');
                 Vector3 nPos = new Vector3(Flt(na[0]), Flt(na[1]), Flt(na[2])) * Flt(gc.Get("rescaleFactor") ?? "1.25"), nDir = new Vector3(Flt(na[3]), Flt(na[4]), Flt(na[5])).normalized;
-                Quaternion r1 = FromTo(nDir, -gh.N);
+                Quaternion r1 = FromTo(Inward(nDir), -gh.N);
                 var probe = new CraftPart(Node.Parse($"PART\n{{\npart = {f[0]}_0\npos = 0,0,0\nrot = 0,0,0,1\nattm = 1\n}}\n").Nodes[0]);
                 Vector3 fw = IntakeFrame(probe, out _, out Vector3 pf) ? pf : Vector3.up;
                 Vector3 f1 = r1 * fw, n1 = gh.N;
@@ -1593,14 +2003,19 @@ static class Program
                 glued.Append($"PART\n{{\npart = {f[0]}_{100 + gi}\npos = {F(gp.x)},{F(gp.y)},{F(gp.z)}\nrot = {F(r.x)},{F(r.y)},{F(r.z)},{F(r.w)}\nattm = 1\n}}\n");
             }
         for (int i = 0; i < names.Length; i++)
-            sb.Append($"PART\n{{\npart = {names[i]}_{i + 1}\npos = 0,{ys[i].ToString(CultureInfo.InvariantCulture)},0\nrot = 0,0,0,1\nattm = 0\n" +
+            sb.Append($"PART\n{{\npart = {names[i]}_{i + 1}\npos = 0,{ys[i].ToString(CultureInfo.InvariantCulture)},0\nrot = 0,0,0,1\nattm = 0\n{variant[i]}" +
                       string.Concat(links[i].Select(l => $"link = {l}\n")) + "}\n");
         sb.Append(glued);
         Vector3 at = new Vector3(0, decalY, 0);
-        if (index.Raycast(at + side * 30, -side, 30, 0.1f, out SurfaceHit h)) at = h.P;
+        // 1.13 tilt=<deg>|hull: the decal's normal raised by deg towards +Y (hull: along the hull normal, as KSP attaches it)
+        bool byHull = overrides.TryGetValue("tilt", out string tiltS) && tiltS == "hull";
+        float tilt = tiltS == null || byHull ? 0 : Flt(tiltS) * Mathf.Deg2Rad;
+        Vector3 from = side * Mathf.Cos(tilt) + Vector3.up * Mathf.Sin(tilt);
+        if (index.Raycast(at + from * 30, -from, 30, 0.1f, out SurfaceHit h)) at = h.P;
+        if (byHull) tilt = Mathf.Asin(Mathf.Clamp(h.N.y, -1f, 1f));
         // decal local -y (shieldNormal) onto +X (90° about z), then about the vessel axis onto side
         float yaw = Mathf.Atan2(-side.z, side.x) / 2;
-        Quaternion rot = new Quaternion(0, Mathf.Sin(yaw), 0, Mathf.Cos(yaw)) * new Quaternion(0, 0, 0.707106781f, 0.707106781f);
+        Quaternion rot = new Quaternion(0, Mathf.Sin(yaw), 0, Mathf.Cos(yaw)) * new Quaternion(0, 0, Mathf.Sin(Mathf.PI / 4 + tilt / 2), Mathf.Cos(Mathf.PI / 4 + tilt / 2));
         sb.Append($"PART\n{{\npart = ablativeDecal_99\npos = {F(at.x)},{F(at.y)},{F(at.z)}\n" +
                   $"rot = {F(rot.x)},{F(rot.y)},{F(rot.z)},{F(rot.w)}\nattm = 1\nMODULE\n{{\nname = ModuleAblativeDecal\n}}\n}}\n");
         return sb.ToString();
@@ -1617,14 +2032,58 @@ static class Program
     // surface-attached control surfaces, fins/wings and air intakes are covered with the part they sit on (module: Glued), unless
     // they carry a decal of their own
     static bool Glued(CraftPart c) => !c.Stack && partConfigs.TryGetValue(Norm(c.Name), out var cfg) &&
-        cfg.part.Nodes.Any(m => m.Name == "MODULE" && (m.Get("name") == "ModuleControlSurface" || m.Get("name") == "ModuleAeroSurface" || m.Get("name") == "ModuleResourceIntake")) &&
+        cfg.part.Nodes.Any(m => m.Name == "MODULE" && (m.Get("name") == "ModuleControlSurface" || m.Get("name") == "ModuleAeroSurface" || m.Get("name") == "ModuleResourceIntake" ||
+            m.Get("name") == "ModuleDeployableSolarPanel" && (m.Get("isTracking") ?? "").ToLowerInvariant() == "false" && m.Get("animationName") == null && Str("1", "tileSolar") == "1")) && // module: FixedPanel
         !c.Children.Any(k => k.Name == "ablativeDecal");
 
     // 1.7: a shielded docking port (ModuleDockingNode with deployAnimationController) stacked on the covered part is an object like
     // a cargo bay (module: ShieldedPort): its shield doors tiled closed, the tiles ride with them, the docking face stays free
-    static bool ShieldedPort(CraftPart c) => c.Stack && partConfigs.TryGetValue(Norm(c.Name), out var cfg) && cfg.part.Values.Count(kv => kv.Key.StartsWith("node_stack_")) == 1 &&
-        cfg.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleDockingNode" && int.TryParse(m.Get("deployAnimationController") ?? "-1", out int i) && i >= 0) &&
+    static bool ShieldedPort(CraftPart c) => c.Stack && PortShield(c) && !c.Children.Any(k => k.Name == "ablativeDecal");
+    static bool PortShield(CraftPart c) => partConfigs.TryGetValue(Norm(c.Name), out var cfg) && cfg.part.Values.Count(kv => kv.Key.StartsWith("node_stack_")) == 1 &&
+        cfg.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleDockingNode" && int.TryParse(m.Get("deployAnimationController") ?? "-1", out int i) && i >= 0);
+
+    // module: EndIntake
+    static bool EndIntake(CraftPart c) => c.Stack && partConfigs.TryGetValue(Norm(c.Name), out var cfg) && cfg.part.Values.Count(kv => kv.Key.StartsWith("node_stack_")) == 1 &&
+        cfg.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleResourceIntake") && !cfg.part.Nodes.Any(m => m.Name == "MODULE" && (m.Get("name") ?? "").StartsWith("ModuleEngines")) &&
         !c.Children.Any(k => k.Name == "ablativeDecal");
+    static bool Capping(CraftPart c) => ShieldedPort(c) || EndIntake(c);
+
+    // module: Seat, Seated: the part a glued part really sits on, not only its parent
+    static List<CraftPart> allParts = new List<CraftPart>();
+    static readonly Dictionary<CraftPart, CraftPart> seats = new Dictionary<CraftPart, CraftPart>();
+    static IEnumerable<CraftPart> Seated(CraftPart on) => allParts.Where(c => c.Parent != null && !c.Stack && Seat(c) == on);
+    static CraftPart Seat(CraftPart p)
+    {
+        if (p.Parent == null || p.Stack || !partConfigs.TryGetValue(Norm(p.Name), out var cfg)) return p.Parent;
+        if (seats.TryGetValue(p, out CraftPart s)) return s;
+        string[] a = (cfg.part.Get("node_attach") ?? "0,0,0,0,-1,0").Split(',');
+        Vector3 at = p.Xform.Apply(new Vector3(Flt(a[0]), Flt(a[1]), Flt(a[2])) * Flt(cfg.part.Get("rescaleFactor") ?? "1.25"));
+        float Box(CraftPart q)
+        {
+            Vector3 lo = Vector3.one * float.MaxValue, hi = -lo, l = q.Xform.InverseApply(at);
+            foreach (var hm in HullMeshes(q, true, false)) foreach (Vector3 w in hm.verts) { Vector3 x = q.Xform.InverseApply(w); lo = Vector3.Min(lo, x); hi = Vector3.Max(hi, x); }
+            return lo.x > hi.x ? 0 : (Vector3.Max(lo, Vector3.Min(hi, l)) - l).magnitude;
+        }
+        s = p.Parent;
+        float best = Mathf.Min(Box(p.Parent), 1);
+        if (best >= 0.25f)
+        {
+            Vector3 dir = (p.Xform.Apply(new Vector3(Flt(a[3]), Flt(a[4]), Flt(a[5]))) - p.Xform.Apply(Vector3.zero)).normalized;
+            foreach (CraftPart q in allParts)
+            {
+                if (q == p || q.Parent == p || q == p.Parent || q.Name == "ablativeDecal" || IsAccessory(q) || !partConfigs.TryGetValue(Norm(q.Name), out var qc) ||
+                    (qc.part.Get("attachRules") ?? "1,1,1,1,1").Split(',')[3].Trim() == "0" || (q.Xform.Pos - at).magnitude > 15 || Box(q) >= best) continue;
+                foreach (var hm in HullMeshes(q))
+                    for (int i = 0; i + 2 < hm.tris.Length; i += 3)
+                    {
+                        Vector3 v0 = hm.verts[hm.tris[i]], v1 = hm.verts[hm.tris[i + 1]], v2 = hm.verts[hm.tris[i + 2]];
+                        if ((SurfaceIndex.RayTriangle(at, dir, v0, v1, v2, out float d, out _, out _) || SurfaceIndex.RayTriangle(at, -dir, v0, v1, v2, out d, out _, out _)) && d < best) { best = d; s = q; }
+                    }
+            }
+            if (s != p.Parent) Console.WriteLine($"  {p.Name} sits on {s.Name}, not on its parent {p.Parent.Name}");
+        }
+        return seats[p] = s;
+    }
 
     // Names of the moving transforms of the part's control surfaces.
     static string[] FlapNames(CraftPart p) =>
@@ -1632,6 +2091,27 @@ static class Program
             ? cfg.part.Nodes.Where(m => m.Name == "MODULE" && (m.Get("name") == "ModuleControlSurface" || m.Get("name") == "ModuleAeroSurface"))
                 .Select(m => m.Get("transformName")).Where(n => !string.IsNullOrEmpty(n)).ToArray()
             : new string[0];
+
+    // 1.13: the transforms the part's variant switches off (ModulePartVariants; moduleVariantName of the craft, else the base variant). All
+    // variants' hulls were loaded on top of each other: doubled faces have no open edge, so ReStock's noses and tanks showed no RCC band.
+    static HashSet<string> VariantOff(CraftPart p, Node part)
+    {
+        Node mod = part.Nodes.FirstOrDefault(m => m.Name == "MODULE" && m.Get("name") == "ModulePartVariants");
+        var all = mod == null ? new List<Node>() : mod.Nodes.Where(m => m.Name == "VARIANT").ToList();
+        string want = p.Node.Get("moduleVariantName") ?? mod?.Get("baseVariant");
+        Node v = all.FirstOrDefault(m => m.Get("name") == want) ?? all.FirstOrDefault();
+        var off = new HashSet<string>(v?.Nodes.FirstOrDefault(m => m.Name == "GAMEOBJECTS")?.Values.Where(kv => kv.Value.Trim().ToLowerInvariant() == "false").Select(kv => kv.Key) ?? new string[0]);
+        // B9PartSwitch: every transform of a subtype that is not chosen. ponytail: a localized subtype name matches nothing = the first one
+        foreach (Node b9 in part.Nodes.Where(m => m.Name == "MODULE" && m.Get("name") == "ModuleB9PartSwitch"))
+        {
+            var subs = b9.Nodes.Where(m => m.Name == "SUBTYPE").ToList();
+            string now = p.Node.Nodes.FirstOrDefault(m => m.Name == "MODULE" && m.Get("name") == "ModuleB9PartSwitch" && m.Get("moduleID") == b9.Get("moduleID"))?.Get("currentSubtype");
+            Node on = subs.FirstOrDefault(m => m.Get("name") == now) ?? subs.FirstOrDefault();
+            IEnumerable<string> Shown(Node m) => m.Values.Where(kv => kv.Key == "transform").Select(kv => kv.Value.Trim());
+            off.UnionWith(subs.Where(m => m != on).SelectMany(Shown).Except(on == null ? new string[0] : Shown(on)));
+        }
+        return off;
+    }
 
     // Hull = not an engine, decoupler, docking port, fairing or decal (by the part's config modules, as in the game module).
     static bool IsHull(CraftPart p) =>
@@ -1648,7 +2128,7 @@ static class Program
     static List<CraftPart> Targets(CraftPart parent, bool span, Vector3 center, float reach, bool glued = false)
     {
         var list = new List<CraftPart> { parent };
-        if (!span) { if (glued) list.AddRange(parent.Children.Where(c => Glued(c) && IsHull(c) || ShieldedPort(c))); return list; } // whole part: glued flaps/intakes too
+        if (!span) { for (int i = 0; glued && i < list.Count; i++) list.AddRange(Seated(list[i]).Concat(list[i].Children.Where(c => c.Stack)).Where(c => !list.Contains(c) && (Glued(c) && IsHull(c) || i == 0 && Capping(c))).ToList()); return list; } // whole part: glued flaps/intakes too
         var queue = new Queue<CraftPart>(list);
         while (queue.Count > 0 && list.Count < 12)
         {
@@ -1692,15 +2172,31 @@ static class Program
         Vector3 inPos = Vector3.zero, inFwd = Vector3.zero;
         if (intake && !IntakeFrame(p, out inPos, out inFwd)) yield break;
         float inFront = float.MinValue; // the intake's lip, as the module (v11): only faces recessed behind it are the mouth
+        float inCore = 0;
+        bool inSlanted = false, inWalls = true;
         if (intake)
+        {
+            var inPts = new List<Vector3>();
+            var inTris = new List<Vector3>();
             foreach (var (model, local) in entries)
                 if (Model(model) is MuModel mf)
                     foreach (MuMesh m in mf.Meshes)
                         if (m.HasRenderer && m.Vertices != null && !m.Skinned)
-                            foreach (Vector3 q in m.Vertices) inFront = Mathf.Max(inFront, Vector3.Dot(p.Xform.Then(root).Then(local).Apply(q) - inPos, inFwd));
+                        {
+                            Xform toV = p.Xform.Then(root).Then(local);
+                            int first = inPts.Count;
+                            foreach (Vector3 q in m.Vertices) inPts.Add(toV.Apply(q));
+                            int[] mt = m.Submeshes.SelectMany(q => q).ToArray();
+                            if (toV.Mirrored ^ mf.Transforms[m.Node].world.Mirrored) Array.Reverse(mt);
+                            foreach (int k in mt) inTris.Add(inPts[first + k]);
+                        }
+            inFront = TileBuilder.IntakeFront(inPts, inPos, inFwd, out inSlanted, out inWalls);
+            inCore = TileBuilder.IntakeCore(inTris, inPos, inFwd, inSlanted, ref inFront);
+        }
         // cargo bay doors (DESIGN-v10 G5, as the module): transforms the bay's animation moves are bodies of their own
-        bool bay = (ShieldedPort(p) || cfg.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleCargoBay")) && Str("on", "doors") != "off";
+        bool bay = (PortShield(p) || cfg.part.Nodes.Any(m => m.Name == "MODULE" && m.Get("name") == "ModuleCargoBay")) && Str("on", "doors") != "off";
         int entry = 0;
+        HashSet<string> off = VariantOff(p, cfg.part);
         foreach (var (model, local) in entries)
         {
             entry++;
@@ -1710,6 +2206,7 @@ static class Program
             foreach (MuMesh m in mu.Meshes)
             {
                 if (!m.HasRenderer || m.Vertices == null || m.Skinned) continue; // the module reads MeshFilters only (skinned: gear)
+                if (off.Count > 0 && (off.Contains(m.Name) || m.Path != null && m.Path.Any(off.Contains))) continue;
                 var verts = m.Vertices.Select(q => toVessel.Apply(q)).ToArray();
                 // 1.9: a mesh mirrored inside the model (negative scale on its own transform chain, e.g. ReStock's service bay door
                 // 'Door001 1') flips its winding too; only the part/MODEL mirror was honoured, so DoorOuterFace saw that door inside out
@@ -1724,7 +2221,7 @@ static class Program
                     for (int i = 0; i + 2 < t.Length; i += 3)
                     {
                         int i0 = t[i], i1 = mirrored ? t[i + 2] : t[i + 1], i2 = mirrored ? t[i + 1] : t[i + 2];
-                        if (intake && TileBuilder.IntakeOpening(verts[i0], verts[i1], verts[i2], inPos, inFwd, inFront))
+                        if (intake && TileBuilder.IntakeOpening(verts[i0], verts[i1], verts[i2], inPos, inFwd, inFront, inSlanted, inWalls, inCore))
                         {
                             if (overrides.ContainsKey("intakeDebug"))
                             {
@@ -1741,7 +2238,7 @@ static class Program
                 string flap = null;
                 if (m.Path != null)
                     for (int i = 0; i < m.Path.Length && flap == null; i++)
-                        if (flapNames.Contains(m.Path[i]) || bay && mu.Animated.Contains(m.Path[i])) flap = entry + ":" + string.Join("/", m.Path.Take(i + 1));
+                        if (flapNames.Contains(m.Path[i]) || bay && mu.Animated.Contains(m.Path[i])) flap = entry + ":" + string.Join("/", m.Path.Take(i + 1)) + (mu.Turned.Contains(m.Path[i]) ? "" : "#slides");
                 if (overrides != null && overrides.ContainsKey("meshes") && !skipTransparent) // debug: render meshes, vessel-space bounds, shaders
                 {
                     Vector3 lo = Vector3.one * 1e9f, hi = -lo;
@@ -2064,11 +2561,14 @@ static class Program
         try { m = File.Exists(path) ? MuModel.Load(path) : null; }
         catch (Exception e) { Console.WriteLine($"  cannot read {url}: {e.Message}"); m = null; }
         if (m == null) Console.WriteLine($"  model missing: {url}");
+        else if (overrides != null && overrides.ContainsKey("closedBays")) CloseBay(m); // the .mu rest pose of the stock bays and the ramp is open
         return models[url] = m;
     }
 
     static void LoadConfigCache(string path)
     {
+        if (path == loadedCache && partConfigs.Count > 0 && !overrides.ContainsKey("stock")) return; // --batch: read once
+        loadedCache = overrides.ContainsKey("stock") ? null : path;
         foreach (Node url in Node.Parse(File.ReadAllText(path)).Nodes.Where(n => n.Name == "UrlConfig"))
         {
             Node part = url.Nodes.FirstOrDefault(n => n.Name == "PART");
@@ -2203,37 +2703,37 @@ static class Program
     // Renders to PNG. Returns the number of "leak" pixels: hull or white underside seen through a slit (tile or joint
     // pixels within LeakReach on two opposite sides) inside the tiled area (tiles within 40 px on all four sides), i.e.
     // hull showing through between the tiles (mark: paint them magenta).
-    const int LeakReach = 6; static Func<Vector3, Vector3> Dl; static Texture hullTex, glowTex; static float glowK, glowSkin; static Vector3 glowFlow;
+    const int LeakReach = 6; static Func<Vector3, Vector3> Dl; static Texture hullTex, glowTex, carbonTex, carbonCapTex; static float glowK;
 
-    // the module's default glowRamp (GlowColor): premultiplied tint at tile temperature k
+    // glowRamp of the part cfg (as the module's GlowColor): premultiplied tint at tile temperature k
+    static readonly Lazy<float[][]> ramps = new Lazy<float[][]>(() => File.ReadLines("GameData/AblatorDecals/Parts/ablativeDecal.cfg")
+        .First(l => l.TrimStart().StartsWith("glowRamp")).Split('=')[1].Split(';')
+        .Select(e => e.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(Flt).ToArray()).ToArray());
     static Color GlowRamp(float k)
     {
-        float[][] ramp = { new[] { 550f, 1, 0.5f, 0.14f, 0 }, new[] { 800f, 1, 0.5f, 0.14f, 0.55f }, new[] { 1300f, 1, 1, 1, 1.2f }, new[] { 1700f, 1, 1, 1, 1.65f }, new[] { 2000f, 1, 1, 1, 2.8f } };
+        float[][] ramp = ramps.Value;
         float[] ga = ramp[0], gb = ramp[ramp.Length - 1];
         if (k <= ramp[0][0]) return Color.black;
         for (int i = 1; i < ramp.Length; i++) if (k <= ramp[i][0]) { ga = ramp[i - 1]; gb = ramp[i]; break; }
-        float kk = gb[0] > ga[0] ? Mathf.Clamp01((k - ga[0]) / (gb[0] - ga[0])) : 1, st = Mathf.Lerp(ga[4], gb[4], kk);
+        float kk = gb[0] > ga[0] ? Mathf.SmoothStep(0, 1, (k - ga[0]) / (gb[0] - ga[0])) : 1, st = Mathf.Lerp(ga[4], gb[4], kk);
         return new Color(Mathf.Lerp(ga[1], gb[1], kk) * st, Mathf.Lerp(ga[2], gb[2], kk) * st, Mathf.Lerp(ga[3], gb[3], kk) * st);
     }
-    static Color LocalGlow(Vector3 n, float fMax) => GlowRamp(glowFlow == Vector3.zero ? glowK :
-        (float)(glowSkin + (glowK - glowSkin) * TileGlow.LocalWeight(Mathf.Max(0, Vector3.Dot(n, glowFlow)), fMax)));
     static int Render(List<Tri> scene, Texture tex, Vector3 eye, Vector3 target, Vector3 upHint, string file, string title, bool mark)
     {
         const int W = 1100, H = 800;
+        float gain = overrides.TryGetValue("gain", out string gs) ? Flt(gs) : 1; // gain=3: brighter tiles, to judge the geometry
         Vector3 fwd = (target - eye).normalized, right = Vector3.Cross(upHint, fwd).normalized, up = Vector3.Cross(fwd, right);
         float focal = H / (2 * Mathf.Tan(20 * Mathf.Deg2Rad));
         var z = new float[W * H];
         var px = new byte[W * H * 4];
-        var kind = new byte[W * H]; // 0 background, 1 hull, 2 tile, 3 joint, 4 underside
+        var rawKind = new int[W * H]; var pickTri = new Tri[W * H]; var kind = new byte[W * H]; // 0 background, 1 hull, 2 tile, 3 joint, 4 underside
         for (int i = 0; i < W * H; i++) { z[i] = float.MaxValue; px[4 * i] = 60; px[4 * i + 1] = 52; px[4 * i + 2] = 48; px[4 * i + 3] = 255; }
         Vector3 light = (-fwd + up * 0.6f - right * 0.4f).normalized;
         var hullCol = new Color(0.82f, 0.82f, 0.8f);
         var jointCol = new Color(0.04f, 0.04f, 0.045f);
+        bool showHoles = overrides.ContainsKey("holes");
+        if (overrides.ContainsKey("matrix")) scene = scene.OrderBy(t => (t.A + t.B + t.C - 3 * eye).sqrMagnitude).ToList(); // front to back: hidden pixels are not shaded
         var backCol = new Color(0.04f, 0.04f, 0.045f); // 1.7.2: undersides dark as in the game (1.5 M4); white ones read as white edges
-        float fMaxGlow = 0; // the most exposed tile face (TileGlow.LocalWeight), as the module's FMax
-        if (glowTex != null && glowFlow != Vector3.zero)
-            foreach (Tri t in scene)
-                if (t.Kind == 1) { Vector3 fn = Vector3.Cross(t.B - t.A, t.C - t.A); if (fn.sqrMagnitude > 1e-16f) fMaxGlow = Mathf.Max(fMaxGlow, Vector3.Dot(fn.normalized, glowFlow)); }
 
         foreach (Tri t in scene)
         {
@@ -2243,7 +2743,7 @@ static class Program
             if (face.sqrMagnitude < 1e-16f) continue;
             face.Normalize();
             bool flip = Vector3.Dot(face, eye - t.A) < 0;
-            if (flip && t.Kind != 0 && t.Kind != 5) continue; // tiles: back faces culled as in the game
+            if (flip && t.Kind != 0 && t.Kind != 5 && t.Kind != 9 && t.Kind != 10) continue; // tiles: back faces culled as in the game
             Vector2 pa = Proj(ca), pb = Proj(cb), pc = Proj(cc);
             int x0 = Math.Max(0, (int)Math.Floor(Math.Min(pa.x, Math.Min(pb.x, pc.x)))), x1 = Math.Min(W - 1, (int)Math.Ceiling(Math.Max(pa.x, Math.Max(pb.x, pc.x))));
             int y0 = Math.Max(0, (int)Math.Floor(Math.Min(pa.y, Math.Min(pb.y, pc.y)))), y1 = Math.Min(H - 1, (int)Math.Ceiling(Math.Max(pa.y, Math.Max(pb.y, pc.y))));
@@ -2259,8 +2759,8 @@ static class Program
                     float iz = w0 * iza + w1 * izb + w2 * izc, depth = 1 / iz;
                     int idx = y * W + x;
                     if (depth >= z[idx] - 1e-5f * depth) continue;
-                    z[idx] = depth;
-                    kind[idx] = (byte)(t.Kind == 0 || t.Kind == 6 ? 1 : t.Kind == 1 ? 2 : t.Kind == 2 ? 3 : 4);
+                    z[idx] = depth; rawKind[idx] = t.Kind * 1000 + t.Bin; pickTri[idx] = t;
+                    kind[idx] = (byte)(t.Kind == 9 || t.Kind == 10 ? 0 : t.Kind == 0 || t.Kind == 6 ? 1 : (t.Kind == 1 || t.Kind == 7) ? 2 : t.Kind == 2 ? 3 : 4);
                     // perspective-correct barycentrics
                     float b0 = w0 * iza * depth, b1 = w1 * izb * depth, b2 = w2 * izc * depth;
                     Color col, emit = Color.clear;
@@ -2271,13 +2771,35 @@ static class Program
                             nrm = (t.NA * b0 + t.NB * b1 + t.NC * b2).normalized;
                             if (tex != null) col = tex.Sample(t.UA * b0 + t.UB * b1 + t.UC * b2);
                             else { float g = 0.22f + 0.04f * (t.Bin % 4); col = new Color(g, g, g * 1.03f); }
-                            if (glowTex != null) emit = glowTex.Sample(t.UA * b0 + t.UB * b1 + t.UC * b2) * LocalGlow(face, fMaxGlow);
+                            if (glowTex != null) emit = glowTex.Sample(t.UA * b0 + t.UB * b1 + t.UC * b2) * GlowRamp(glowK);
                             break;
-                        case 2: nrm = face; col = jointCol; if (glowTex != null) emit = LocalGlow(face, fMaxGlow) * TileGlow.JointGlow; break;
+                        case 2: nrm = face; col = showHoles ? new Color(0.34f, 0.13f, 0.01f) : jointCol; if (glowTex != null) emit = GlowRamp(glowK); break;
                         case 3: nrm = face; col = backCol; break;
                         case 5: nrm = flip ? -face : face; col = new Color(0.9f, 0.1f, 0.8f); break;
+                        case 10: nrm = flip ? -face : face; col = new Color(0.25f, 0.75f, 0.95f); break;
                         case 6: nrm = flip ? -face : face; col = hullTex.Sample(t.UA * b0 + t.UB * b1 + t.UC * b2); break;
+                        case 7:
+                            nrm = (t.NA * b0 + t.NB * b1 + t.NC * b2).normalized;
+                            Vector2 cuv = t.UA * b0 + t.UB * b1 + t.UC * b2;
+                            cuv.x = cuv.x - Mathf.Floor(cuv.x);
+                            cuv.y = Mathf.Clamp01(cuv.y);
+                            col = carbonTex != null ? carbonTex.Sample(cuv) : new Color(0.38f, 0.39f, 0.41f);
+                            break;
+                        case 8:
+                            nrm = (t.NA * b0 + t.NB * b1 + t.NC * b2).normalized;
+                            Vector2 capUv = t.UA * b0 + t.UB * b1 + t.UC * b2;
+                            capUv.x = capUv.x - Mathf.Floor(capUv.x);
+                            capUv.y = capUv.y - Mathf.Floor(capUv.y);
+                            col = carbonCapTex != null ? carbonCapTex.Sample(capUv) : new Color(0.24f, 0.24f, 0.25f);
+                            break;
                         default: nrm = flip ? -face : face; col = hullCol; break;
+                    }
+                    if (gain != 1 && t.Kind != 0 && t.Kind != 5 && t.Kind != 9 && t.Kind != 10) col = new Color(col.r * gain, col.g * gain, col.b * gain);
+                    // zebra=1: mirrored stripes on the RCC, straight and even where its normals run smoothly (dents of the highlights in the game)
+                    if (t.Kind == 7 && overrides.ContainsKey("zebra"))
+                    {
+                        Vector3 ray = (fwd + right * ((x + 0.5f - W / 2f) / focal) - up * ((y + 0.5f - H / 2f) / focal)).normalized, mirror = ray - 2 * Vector3.Dot(ray, nrm) * nrm;
+                        col = Color.white * (Mathf.Repeat(Mathf.Atan2(mirror.y, mirror.z) * 2, 1) < 0.5f ? 0.15f : 1.2f);
                     }
                     if (t.Tint) col = new Color(col.r * 0.6f + 0.35f, col.g * 0.6f + 0.05f, col.b * 0.6f + 0.05f);
                     float shade = 0.35f + 0.65f * Mathf.Max(0, Vector3.Dot(nrm, light));
@@ -2288,7 +2810,7 @@ static class Program
         }
 
         int leaks = 0;
-        if (overrides.ContainsKey("pick")) { var pp = overrides["pick"].Split(':'); int qx = int.Parse(pp[0]), qy = int.Parse(pp[1]); float zz = z[qy * W + qx]; Vector3 wp = eye + right * ((qx + 0.5f - W / 2f) * zz / focal) + up * (-(qy + 0.5f - H / 2f) * zz / focal) + fwd * zz, lp = Dl(wp); Console.WriteLine($"   pick local ({lp.x:F3},{lp.y:F3},{lp.z:F3}) vessel ({wp.x:F3},{wp.y:F3},{wp.z:F3}) kind {kind[qy * W + qx]}"); }
+        if (overrides.ContainsKey("pick")) { var pp = overrides["pick"].Split(':'); int qx = int.Parse(pp[0]), qy = int.Parse(pp[1]); float zz = z[qy * W + qx]; Vector3 wp = eye + right * ((qx + 0.5f - W / 2f) * zz / focal) + up * (-(qy + 0.5f - H / 2f) * zz / focal) + fwd * zz, lp = Dl(wp); Console.WriteLine($"   pick local ({lp.x:F3},{lp.y:F3},{lp.z:F3}) vessel ({wp.x:F3},{wp.y:F3},{wp.z:F3}) kind {kind[qy * W + qx]} raw {rawKind[qy * W + qx]}"); var pt = pickTri[qy * W + qx]; Vector3 pf = Vector3.Cross(pt.B - pt.A, pt.C - pt.A).normalized; Console.WriteLine($"   tri A{Dl(pt.A).ToString("F3")} B{Dl(pt.B).ToString("F3")} C{Dl(pt.C).ToString("F3")} uv {pt.UA.ToString("F3")} {pt.UB.ToString("F3")} {pt.UC.ToString("F3")} nA {pt.NA} face {pf}"); }
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
             {

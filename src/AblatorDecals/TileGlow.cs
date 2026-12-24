@@ -10,37 +10,40 @@ namespace AblatorDecals
 
         public double Emissivity = 0.85, HeatCapacity = 6, Conduction = 0.02; // -, kJ/m2K, kW/m2K
 
+        // 1.13: tiles that lose heat follow four times as fast: only the thin glowing skin of a real tile cools, not its whole body.
+        // With one heat capacity for both ways they glowed for a minute after the plasma was gone.
+        public const double CoolShare = 0.25;
+
         public double T { get; private set; }
 
         public TileGlow(double skinTemp) { T = skinTemp; }
-
-        // 1.7.1: local glow. A tile area facing the flow by f = max(0, n.v) (fMax: the most exposed area of the vessel) glows with
-        // skin + (T - skin) x LocalWeight: 0.15 on faces in the lee, 1.25 on the most exposed (nose, belly, leading edges), smoothstep
-        // in between, so the gradient has no visible steps between neighbouring glow bins. 1.9: lee darker, so the nose and leading
-        // edges light up cherry red first.
-        public static double LocalWeight(double f, double fMax)
-        {
-            double x = fMax > 1e-6 ? Math.Max(0, Math.Min(1, f / fMax)) : 1;
-            return 0.15 + 1.10 * x * x * (3 - 2 * x);
-        }
 
         // 1.7.4: directional heating acts on windward faces (fb); convective cooling in cold air acts across the boundary layer.
         public static double EffectiveFacing(double fb, double extTemp, double tileTemp) =>
             extTemp < tileTemp ? Math.Max(fb, 0.65) : fb;
 
-        // 1.7.4: per-bin display temperature. Directional LocalWeight (0.15..1.25) smoothly activates only while external air
-        // is hot enough to heat tiles (1.9: > 720 K, full at 900 K), so pitching up in cool air after reentry never flashes red.
-        public static double BinTemp(double skin, double shown, double extTemp, double f, double fMax)
+        // 1.13: h of the whole tiled area: how much of it faces the flow (seen = sum of area x facing) times the h of the parts that are
+        // heated (film = sum of area x facing x h, coeff = sum of area x facing x h x h). KSP gives a part behind another one h = 0, on a
+        // long craft at a high angle of attack every second belly part; averaged in, large ships stayed dark while a shuttle glowed.
+        public static double ShipFilm(double area, double seen, double film, double coeff) =>
+            area > 0 && film > 0 ? coeff / film * seen / area : 0;
+
+        // Temperature the tiles facing the flow show: 1.25 of the rise over the skin, faded in with hot air (720 to 900 K).
+        public static double ShownTemp(double skin, double shown, double extTemp)
         {
             double u = Math.Max(0.0, Math.Min(1.0, (extTemp - 720.0) / 180.0));
-            double activeHeat = u * u * (3.0 - 2.0 * u);
-            double w = 1.0 + (LocalWeight(f, fMax) - 1.0) * activeHeat;
             double baseT = Math.Min(skin, shown);
-            return baseT + (shown - baseT) * w;
+            return baseT + (shown - baseT) * (1.0 + 0.25 * u * u * (3.0 - 2.0 * u));
         }
 
-        // joints glow with the tiles (1.7.1: no black lines on hot tiles), dimmer
-        public const float JointGlow = 0.75f;
+        // 1.13: share of that glow on a face with s = n.v: every tile facing the flow alike, so the whole underside is equally bright however hot
+        // it is, then a soft fade over the flanks to nothing on top. Up to 1.12 the temperature followed the angle everywhere: single tiles
+        // and steps showed on round hulls, and with a hot craft the top glowed too.
+        public static double FacingShare(double s)
+        {
+            double x = Math.Max(0, Math.Min(1, (s + 0.1) / 0.4));
+            return x * x * (3 - 2 * x);
+        }
 
         // h in kW/m2K, f = max(0, n.v) of the bin, returns the new temperature
         public double Step(double dt, double skinTemp, double extTemp, double h, double f)
@@ -50,7 +53,7 @@ namespace AblatorDecals
             double t3 = T * T * T;
             double es = Emissivity * Sigma;
             double drive = hf * (extTemp - T) - es * (t3 * T - Math.Pow(skinTemp, 4)) - Conduction * (T - skinTemp);
-            double dT = drive / (HeatCapacity / dt + hf + 4 * es * t3 + Conduction);
+            double dT = drive / ((drive < 0 ? CoolShare : 1) * HeatCapacity / dt + hf + 4 * es * t3 + Conduction);
             T = Math.Max(0, T + dT);
             return T;
         }
