@@ -6,7 +6,9 @@ Sprache: [English](README.md) | **Deutsch**
 
 # Procedural Tiled Heatshield
 
-**Procedural Tiled Heatshield** (`AblatorDecals`, **v1.0**) ist ein Mod für **Kerbal Space Program 1.12.x**. Er fügt ein einzelnes, per Surface-Attach anbringbares Part (**Ablative Hitzekacheln**, intern `ablativeDecal`) hinzu, das dünne 3D-Hitzeschutzkacheln prozedural direkt auf den Rumpf legt — im Starship- (Sechsecke) oder Space-Shuttle-Stil (Quadrate).
+> **Version 1.13.0 erscheint in Kürze.** Diese Seite beschreibt sie schon. Zum Herunterladen gibt es noch 1.0.1, dort fehlen einige dieser Funktionen, zum Beispiel Autokacheln.
+
+**Procedural Tiled Heatshield** (`AblatorDecals`) ist ein Mod für **Kerbal Space Program 1.12.x**. Er fügt ein einzelnes, per Surface-Attach anbringbares Part (**Ablative Hitzekacheln**, intern `ablativeDecal`) hinzu, das dünne 3D-Hitzeschutzkacheln prozedural direkt auf den Rumpf legt — im Starship- (Sechsecke) oder Space-Shuttle-Stil (Quadrate).
 
 Thermisch funktioniert das Decal wie ein echtes Ablator-Hitzeschild: Es fängt Konvektionshitze auf der angeströmten Seite ab, verbraucht Ablator passend zu Fläche und Dicke, glüht beim Wiedereintritt und entwickelt danach nahtlose, windgerichtete Verwitterungsstreifen — und bleibt dabei ein einziges Part.
 
@@ -17,39 +19,29 @@ Thermisch funktioniert das Decal wie ein echtes Ablator-Hitzeschild: Es fängt K
 ## In-Game Screenshots
 
 <p align="center">
-  <img src="media/ingame_09_vab_editor_ui.jpg" alt="VAB-Editor — Kachel-Fenster & Teilemenü" width="100%" />
+  <img src="media/shot_01_reentry_dusk.jpg" alt="Wiedereintritt in der Dämmerung" width="100%" />
 </p>
 
 | | |
 |---|---|
-| ![Alle Tankgrößen](media/ingame_06_tank_sizes_vab.jpg) | ![Delta-Flügel Unterseite](media/ingame_07_delta_wing_belly.jpg) |
-| ![Gekachelte Unterseite auf der Startbahn](media/ingame_08_belly_runway.jpg) | ![Verwitterung nach dem Wiedereintritt](media/ingame_10_weathered_orbit.jpg) |
-| ![Shuttle-Wiedereintritt](media/ingame_11_shuttle_reentry.jpg) | ![Volles Wiedereintritts-Glühen](media/ingame_12_reentry_glow_top.jpg) |
-| ![Verwittert nach dem Wiedereintritt](media/ingame_13_parachute_weathered.jpg) | ![Mk2 Spaceplane Wiedereintritt](media/ingame_03_reentry_plasma_horizon.jpg) |
-| ![Wiedereintritts-Glühen Nahaufnahme](media/ingame_04_reentry_glow_closeup.jpg) | ![Mk3 Shuttle im Orbit](media/ingame_05_shuttle_orbit_3quarter.jpg) |
-| ![Mk3 Shuttle Unterseite](media/ingame_01_shuttle_belly_orbit.jpg) | ![Mk2 Spaceplane über Kerbin](media/ingame_02_mk2_spaceplane_clouds.jpg) |
-
----|---|
-| ![Mk2 Spaceplane Wiedereintritt](media/ingame_03_reentry_plasma_horizon.jpg) | ![Wiedereintritts-Glühen Nahaufnahme](media/ingame_04_reentry_glow_closeup.jpg) |
-| ![Mk3 Shuttle im Orbit](media/ingame_05_shuttle_orbit_3quarter.jpg) | ![Mk3 Shuttle Unterseite](media/ingame_01_shuttle_belly_orbit.jpg) |
-
-<p align="center">
-  <img src="media/ingame_02_mk2_spaceplane_clouds.jpg" alt="Mk2 Spaceplane über Kerbin" width="85%" />
-</p>
+| ![Autokacheln: vorher](media/shot_02_autotile_before.jpg)<br>*Autokacheln: vorher* | ![Autokacheln: nach einem Klick](media/shot_03_autotile_after.jpg)<br>*Autokacheln: nach einem Klick* |
+| ![Carbon-Kanten (RCC)](media/shot_04_rcc_edges.jpg)<br>*Carbon-Kanten (RCC)* | ![Mk3-Cockpit-Abdeckung mit freien Fenstern](media/shot_05_cockpit_windows.jpg)<br>*Mk3-Cockpit-Abdeckung mit freien Fenstern* |
+| ![Gekachelte Unterseite bei Tageslicht](media/shot_06_belly_day.jpg)<br>*Gekachelte Unterseite bei Tageslicht* | ![Wiedereintritt eines grösseren Schiffs](media/shot_08_reentry_complex.jpg)<br>*Wiedereintritt eines grösseren Schiffs* |
+| ![Vor dem ersten Wiedereintritt](media/shot_09_fresh.jpg)<br>*Vor dem ersten Wiedereintritt* | ![Dasselbe Schiff nach drei Wiedereintritten](media/shot_10_weathered.jpg)<br>*Dasselbe Schiff nach drei Wiedereintritten* |
 
 ---
 
 ## Features & Vorschau
 
 ### 6 PBR-Kachelvarianten & prozeduraler Umgriff
-Wähle zwischen **Sechsecken** (Starship) und **Quadraten** (Shuttle) in **Schwarz**, **Schlichter Keramik** und **gebürstetem Edelstahl** — mit vollständigen PBR-Metallic-, Roughness- und Normal-Maps (`TU/Metallic`, `Resurfaced/Standard` oder Stock). Umgriffwinkel, bedeckte Höhe, Kachelgröße und Dicke lassen sich live einstellen; Teilnähte, Luken und Fenster werden sauber ausgespart.
+Wähle zwischen **Sechsecken** (Starship) und **Quadraten** (Shuttle) in **Schwarz**, **Schlichter Keramik** und **gebürstetem Edelstahl** — mit vollständigen PBR-Metallic-, Roughness- und Normal-Maps (`TU/Metallic`, `Resurfaced/Standard` oder Stock). Umgriffwinkel, bedeckte Höhe, Kachelgrösse und Dicke lassen sich live einstellen; Teilnähte, Luken und Fenster werden sauber ausgespart.
 
 | Alle 6 Kachelvarianten | Prozeduraler Umgriff & Höhe |
 |---|---|
 | ![Alle 6 Hitzeschild-Varianten](media/02_tile_variants.png) | ![Prozeduraler Umgriff Animation](media/gif_04_procedural_wrap.gif) |
 
 ### Bewegliche Teile, Frachträume, Lufteinlässe & Fahrwerk
-Auf beweglichen Bauteilen fahren die Kacheln sauber mit — bei **Cargo- & Service-Bay-Türen**, **Elevons & Winglets**, **einfahrbarem Fahrwerk** sowie **geschützten Docking-Ports**. **Lufteinlässe** werden außen umhüllt, während die Ansaugöffnungen komplett frei bleiben.
+Auf beweglichen Bauteilen fahren die Kacheln sauber mit — bei **Cargo- & Service-Bay-Türen**, **Elevons & Winglets**, **einfahrbarem Fahrwerk** sowie **geschützten Docking-Ports**. **Lufteinlässe** werden aussen umhüllt, während die Ansaugöffnungen komplett frei bleiben. Lampen, Akkus, RCS-Blöcke, Leitern und ähnliche Teile werden sauber ausgespart, feste Solarpanels werden mitgekachelt und liefern weiter Strom.
 
 | Cargo- & Service-Bays | Steuerflächen |
 |---|---|
@@ -60,25 +52,23 @@ Auf beweglichen Bauteilen fahren die Kacheln sauber mit — bei **Cargo- & Servi
 | ![Fahrwerk und Docking-Port](media/gif_03_gear_and_docking.gif) | ![Lufteinlässe](media/09_wing_and_mk2_intakes.png) |
 
 ### Wiedereintritts-Glühen & Verwitterung
-Beim Wiedereintritt glühen die angeströmten Kacheln nahtlos über Teilgrenzen hinweg von Dunkelrot über Orange bis Weißgelb. Sobald das Plasma abkühlt, erscheinen schiffsweite, nahtlose Ruß- und Aschestreifen — gerade von Nase zu Heck über flache Deltaflügel und im Starship-Stil um gewölbte Tank- und Rumpfflanken herum gefächert (auch direkt im VAB per **Verwitterung**-Regler sichtbar), plus optionales Kachel-Abplatzen mit EVA-Reparatur durch Ingenieure.
+Beim Wiedereintritt glüht die ganze Unterseite gleichmässig über Teilgrenzen hinweg, von dunklem bis zu hellem Orange, und läuft über die Flanken aus, mit einem sanften Schein um die heissen Kacheln. Sobald sie abkühlen, erscheinen schiffsweite, nahtlose Russ- und Aschestreifen — gerade von Nase zu Heck über flache Deltaflügel und im Starship-Stil um gewölbte Tank- und Rumpfflanken herum gefächert (auch direkt im VAB per **Verwitterung**-Regler sichtbar), plus optionales Kachel-Abplatzen mit EVA-Reparatur durch Ingenieure.
 
 | Thermisches Glühen | Verwitterung & Windstreifen (0% → 100%) |
 |---|---|
-| ![Wiedereintritts-Glühen](media/08_reentry_glow.png) | ![Kachel-Verwitterung 0% bis 100%](media/gif_05_weathering.gif) |
+| ![Nahaufnahme des Glühens](media/shot_07_glow_closeup.jpg) | ![Kachel-Verwitterung 0% bis 100%](media/gif_05_weathering.gif) |
 
-### Cockpits, Rümpfe & Tanks
-Vorgefertigte Cockpitformen halten Fenster (und Mk2-RCS-Düsen) an Mk1-, Mk2- und Mk3-Cockpits frei; runde Tanks von `0,625 m` bis `5,0 m` werden glatt ummantelt.
+### Cockpits, Kapseln, Rümpfe & Tanks
+Vorgefertigte Hüllen halten Fenster (und Mk2-RCS-Düsen) frei: an Mk1-, Mk2- und Mk3-Cockpit, an den Kapseln Mk1, Mk2 und Mk1-3 und an der Mk1-Landekapsel (Stock- und ReStock-Modelle). Überall sonst vermisst der Mod den Rumpf: Runde Tanks von `0,625 m` bis `5,0 m` bekommen einen glatten Zylinder, Mk2-/Mk3-Rümpfe und andere Formen das exakte Modell.
 
-| Cockpits | Details & Aussparungen |
-|---|---|
-| ![Cockpit-Abdeckungen](media/01_cockpits.png) | ![Detail-Highlights](media/07_detail_features.png) |
+![Abdeckungen für Cockpits und Kapseln](media/cockpits_capsules.jpg)
 
 <details>
-<summary><strong>Weitere Part-Übersichten (Mk3-Rumpf, Mk2-Rumpf & Tankgrößen)</strong></summary>
+<summary><strong>Weitere Part-Übersichten (Mk3-Rumpf, Mk2-Rumpf & Tankgrössen)</strong></summary>
 
 ![Mk3 Spaceplane-Teile](media/03_mk3_fuselage.png)
 ![Mk2 Spaceplane-Teile](media/04_mk2_fuselage.png)
-![Zylindrische Tankgrößen](media/05_tank_sizes.png)
+![Zylindrische Tankgrössen](media/05_tank_sizes.png)
 
 </details>
 
@@ -90,6 +80,8 @@ Vorgefertigte Cockpitformen halten Fenster (und Mk2-RCS-Düsen) an Mk1-, Mk2- un
 2. Den Ordner `GameData/AblatorDecals` in dein KSP-`GameData`-Verzeichnis kopieren.
 3. **Keine Pflicht-Abhängigkeiten** (läuft direkt auf KSP 1.12.x).
 
+> **Rein optische Version (optional):** Kopiere `optional/AblatorDecals_VisualOnly` aus der ZIP nach `GameData`, neben `AblatorDecals` (braucht ModuleManager). Die Schilde haben dann keinen Ablator, keine Kosten und keinen Schutz, glühen und verwittern aber weiterhin. Lösche den Ordner, um wieder schützende Schilde zu haben; Schiffe funktionieren mit beiden Versionen.
+
 > **Optionale Patches inklusive:** [B9PartSwitch](https://github.com/blowfishpro/B9PartSwitch), **Community Tech Tree** (`heatManagementSystems`), **Deadly Reentry**, **FAR**, **VAB Organizer** sowie **TexturesUnlimited / Resurfaced** (PBR). Getestet mit Stock, Making History, ReStock/ReStockPlus, SSPX und Near Future.
 
 ---
@@ -97,10 +89,26 @@ Vorgefertigte Cockpitformen halten Fenster (und Mk2-RCS-Düsen) an Mk1-, Mk2- un
 ## Kurzbedienung
 
 - **Im Editor:** Kategorie **Thermal** (**Ablative Hitzekacheln**, in Wissenschaft/Karriere mit `supersonicFlight` freigeschaltet).
-- **Anbringen:** Per Surface-Attach an Rumpf, Flügel, Cockpit, Frachtraum oder Tank kleben — ein Decal deckt sein Teil samt direkt angebauten Steuerflächen, Lufteinlässen und eingefahrenem Fahrwerk ab.
-- **Einstellen (PAW):** Muster, Kachelart, Kachelgröße, Dicke (Ablator), Max. Umgriff, Bedeckte Höhe und Kachel-Abplatzen direkt in den Hauptgruppen; Verwitterung, Kachelverlust und Sperrzonen unter *Feinheiten*.
-- **Editor-Leiste:** Über den Sechseck-Knopf lassen sich alle Hitzeschilde am Schiff hervorheben, Vorlagen nutzen oder Einstellungen mit einem Klick aufs ganze Schiff anwenden.
-- **Teile auf Kacheln setzen:** Radiale Teile (Decoupler, Fahrwerk, Solarpanels, RCS) kleben automatisch am Rumpf darunter und werden um die Kacheldicke nach außen geschoben, ohne mit den Kacheln zu kollidieren.
+- **Autokacheln (schnellster Weg):** Klicke im VAB/SPH auf den Sechseck-Knopf in der Leiste und öffne **Autokacheln**. Die Liste zeigt die freien Teile an der Unterseite von Rumpf und Flügeln. Wähle ab, was frei bleiben soll, und klicke auf **Kacheln anbringen**. **Automatisch**, **Hallenboden** und **Umkehren** bestimmen die Schutzseite. Strg+Z entfernt alle neuen Schilde auf einmal.
+- **Von Hand anbringen:** Per Surface-Attach an Rumpf, Flügel, Cockpit, Frachtraum oder Tank kleben. Ein Decal deckt sein Teil samt angebauten Steuerflächen, Lufteinlässen, festen Solarpanels und eingefahrenem Fahrwerk ab.
+- **Rechtsklick-Menü:** die häufigsten Einstellungen in zwei Gruppen, Bereiche und Standardwerte stehen in der [Referenz (EN)](docs/REFERENCE.md#right-click-menu).
+  - *Kacheln*: **Muster**, **Kachelart**, **Kachelgrösse**, **Dicke (Ablator)** und **Carbon-Rand (RCC)**.
+  - *Fläche*: **Max. Umgriff** und **Bedeckte Höhe**.
+  - **Hitzekachel-Fenster öffnen** führt zu allem anderen.
+- **Kachelfenster, Bearbeiten:** Änderungen gelten für ein Schild, seine **Symmetrie**-Gruppe, **Gleicher Typ**, **Alle Schilde** oder eine beliebige Auswahl per Häkchen. Die Fusszeile zeigt Fläche, Kosten und die Masse der Auswahl und aller Schilde.
+  - *Kacheln*: Muster, Kachelart und Kachelgrösse, **Fugenbreite**, **Musterwinkel**, **Verwitterung**, **Fehlende Kacheln** und **Kacheln neu mischen**.
+  - *Abdeckung*: **Cockpit-Form** (nur bei Cockpits und Kapseln mit eigener Hülle), **Rumpfform**, Umgriff, bedeckte Höhe, **Luken frei lassen**, **Fenster frei lassen** und **Starre Solarzellen**.
+  - *Kanten*: **Carbon-Rand (RCC)**, bei Cockpits und Kapseln mit vorgefertigter Hülle stattdessen **Kantenstil** (**Shuttle-RCC** / **Klassisch**).
+  - *Schutz*: Dicke, **Ablator-Kapazität** und **Kachelverlust** (standardmässig aus).
+  - An Mk1-, Mk2- und Mk3-Cockpit sind Kachelgrösse, Winkel, Fuge, Dicke und bedeckte Höhe fest. Mit **Fehlende Kacheln** über 0 oder **Cockpit-Form** auf **Ganzes Teil** wirken sie auch dort. Kapseln behalten diese Einstellungen.
+- **Vorlagen:** Nutze die mitgelieferten oder speichere eigene, teile sie über die Zwischenablage und lege eine als Standard für neue Schilde fest.
+- **Automatik:** **Rumpfform** und **Carbon-Rand (RCC)** stehen zu Beginn auf **Auto**. Der Mod vermisst das Teil, nimmt den glatten Zylinder oder das exakte Modell und setzt RCC an starren Flügeln und Flossen. Beides lässt sich von Hand ändern.
+- **Ablator-Kapazität** regelt den Vorrat zwischen 5 und 100 % bei gleicher Kacheldicke. Weniger Ablator spart Masse und verkürzt den Hitzeschutz. Bei 25 mm Dicke und 10 m² wiegt ein volles Schild mit Stock-Ablator 53,5 kg bei 100 % und rund 25 kg bei 25 %.
+- **Auftrieb und Ruder protokollieren** im Flugmenü eines Schilds (Gruppe **Wärmedaten**) schreibt eine Momentaufnahme aller Stock-Tragflächen und Ruder in KSP.log. Suche nach `[AblatorDecals] aero`. Vergleiche bei gleichem Staudruck und Anstellwinkel auch die Masse und den Schwerpunkt.
+- **Carbon-Rand (RCC)** läuft bei einer vollständigen Flügelabdeckung ab 90° Umgriff über die freie Kante bis auf die Gegenseite. An bündig anschliessenden Flügeln und versenkten Wurzeln bleibt die Naht frei. Bei 100° bleibt die Mitte der Oberseite in der ursprünglichen Lackierung. Für beide Seiten wähle 180°.
+- Bei intakter Vollabdeckung liegt dunkles Fugenmaterial unter den Kacheln. Für eine geschlossene Fläche stelle **Fehlende Kacheln** auf 0. Fenster, Einlassöffnungen und der Frachtraum bleiben frei.
+- **Teile auf Kacheln setzen:** Teile, die du später anbringst (Decoupler, Fahrwerk, RCS, Lampen), kleben am Rumpf darunter und werden um die Kacheldicke nach aussen geschoben, sitzen also auf den Kacheln. Um den Fuss von Teilen, die direkt am Rumpf sitzen, werden die Kacheln ausgespart.
+- **Bekannte Grenzen:** Ein Schild direkt auf einem Triebwerk, Fahrwerk oder Radiator sieht nicht gut aus. Ausklappbare Solarpanels, Rover-Räder, festes Fahrwerk und Landebeine bleiben frei, und Autokacheln lässt Verkleidungen und runde Radialtanks aus. An einzelnen Teilen bleiben kleine blanke Stellen, siehe [Changelog](CHANGELOG.de.md).
 
 ---
 
