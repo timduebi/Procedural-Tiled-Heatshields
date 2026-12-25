@@ -11,14 +11,14 @@
 <li><strong>Moving parts:</strong> tiles move along with bay doors, elevons, landing gear doors and docking port shields. Intakes, windows and most hatches stay open.</li>
 <li><strong>Real protection:</strong> the shield uses real ablator, counted by tile area and thickness. A 10 m² shield at 25 mm weighs 53.5 kg.</li>
 <li><strong>Reentry look:</strong> the whole underside glows evenly with a soft halo. Afterwards scorch marks and streaks stay on the tiles, along the airflow.</li>
-<li><strong>Visual-only version:</strong> optional, in the same ZIP. No ablator, no cost, no protection, same looks.</li>
+<li><strong>Visual-only version:</strong> switches on automatically when <strong>Realism Overhaul (RO), RP-1 or Real Solar System (RSS)</strong> is installed (including via CKAN). On normal installs it is not enabled by default, but anyone can opt in via <code>optional/AblatorDecals_VisualOnly</code> in the ZIP (needs ModuleManager).</li>
 </ul>
 <h3>Pictures</h3>
-<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_01_reentry_dusk.jpg" alt="Reentry at dusk"></p>
+<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_01_reentry_dusk.jpg" alt="Reentry glow over Kerbin"></p>
 <p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_02_autotile_before.jpg" alt="Auto-tile window, before" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_03_autotile_after.jpg" alt="Auto-tile, after one click" width="445"></p>
-<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_04_rcc_edges.jpg" alt="Carbon leading edges" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_05_cockpit_windows.jpg" alt="Mk3 cockpit cover with clear windows" width="445"></p>
-<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_06_belly_day.jpg" alt="Tiled belly in daylight" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_08_reentry_complex.jpg" alt="Reentry of a larger craft" width="445"></p>
-<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_09_fresh.jpg" alt="Before the first reentry" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_10_weathered.jpg" alt="Same craft after three reentries" width="445"></p>
+<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_04_rcc_edges.jpg" alt="Carbon leading edges" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_04b_rcc_corner.jpg" alt="RCC corner wrap" width="445"></p>
+<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_09_fresh.jpg" alt="Before the first reentry" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_10_weathered.jpg" alt="Same craft after reentry" width="445"></p>
+<p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_05_cockpit_windows.jpg" alt="Mk3 cockpit cover with clear windows" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_08_reentry_complex.jpg" alt="Reentry of a larger craft" width="445"></p>
 <p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/shot_07_glow_closeup.jpg" alt="Glow close-up" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/cockpits_capsules.jpg" alt="Cockpit and capsule covers" width="445"></p>
 <h3>Animations</h3>
 <p><img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/gif_01_bays_opening.gif" alt="Cargo and service bays" width="445"> <img src="https://raw.githubusercontent.com/timduebi/Procedural-Tiled-Heatshields/main/media/gif_02_flaps_and_winglet.gif" alt="Elevons and winglets" width="445"></p>
@@ -38,10 +38,11 @@
 <li>Copy <strong>GameData/AblatorDecals</strong> from the ZIP into your GameData folder.</li>
 <li>Only for the visual-only version: also copy <strong>optional/AblatorDecals_VisualOnly</strong> into GameData. This one needs ModuleManager.</li>
 </ol>
-<p>Nothing else is required. Optional support is included for B9PartSwitch, Community Tech Tree, Deadly Reentry, FAR, VAB Organizer and TexturesUnlimited/Resurfaced.</p>
+<p>Nothing else is required. Optional support is included for B9PartSwitch, Community Tech Tree, Deadly Reentry, Ferram Aerospace Research (FAR), VAB Organizer and TexturesUnlimited/Resurfaced.</p>
 <h3>Good to know</h3>
 <ul>
 <li>It is made for spaceplanes first: Mk1, Mk2 and Mk3 parts, wings, bays, intakes and gear. Round tanks and capsules work too. Unusual shapes can still look odd.</li>
+<li><strong>Carbon edges (RCC)</strong> work well on wings and fins, but can still show occasional visual bugs on straight or non-wing parts — you can simply turn <strong>Carbon edge (RCC)</strong> off on any shield where needed.</li>
 <li>Shields placed directly on engines, landing gear or radiators do not look good. Fairings and folding solar panels stay bare.</li>
 <li>This is my first KSP mod. I started it for my own save after a Matt Lowne video about decal heat shields, and it was made with AI assistance: I direct, test and tune it in the game.</li>
 <li>Found a bug? Post it here or on <a href="https://github.com/timduebi/Procedural-Tiled-Heatshields/issues">GitHub Issues</a>. A picture and the name of the part help a lot, and with FAR or other aero mods please add your KSP.log.</li>

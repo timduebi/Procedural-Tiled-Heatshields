@@ -9,7 +9,7 @@ Tile a whole craft in a few clicks, shields at a fifth of the weight, working li
 - **Auto-tile and the new tile window:**
   - **Auto-tile** finds the exposed underside of hull and wings and adds all shields in one step. Untick parts you want to keep bare; Ctrl+Z removes all new shields at once.
   - **Automatic**, **Hangar floor** and **Reverse** choose the protected side. Symmetric parts get matching shields, upright rockets are tiled along one side, and fins below the belly get tiles on both sides.
-  - **Edit shields** changes one shield, its **Symmetry** group, the **Same type**, **All shields** or any selection you tick. This replaces the old buttons that copied settings to the whole craft.
+  - **Edit shields** changes one shield, its **Symmetry** group, the **Same type**, **All shields** or any selection you tick. Sliders snap to the visual box steps by default (e.g. 25 mm tile size, 5 % coverage height, 10° wrap angle, 15° pattern angle); hold **Shift** for fine steps. This replaces the old buttons that copied settings to the whole craft.
   - **Presets** can be saved, shared through the clipboard and set as the default for new shields.
   - The right-click menu is shorter: pattern, tile type, tile size, thickness, carbon edge, wrap angle and covered height. **Open heat tile window** leads to the rest.
 - **Weight and ablator:**
@@ -21,9 +21,9 @@ Tile a whole craft in a few clicks, shields at a fifth of the weight, working li
   - With FAR installed, cargo bay doors are recognised as doors, so their tiles move with them.
   - In stock aerodynamics the shield part adds no drag or body lift of its own, and its tiles no longer enlarge the procedural drag cubes of covered parts.
   - **Log lift and control surfaces** in the flight menu writes the state of all lifting surfaces to KSP.log.
-- **Visual-only version (optional):**
-  - Copy `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData` (needs ModuleManager). Shields then have no ablator, no cost and no protection, but still glow and weather. KSP counts at least 0.1 kg per part.
-  - Crafts work with both versions. Delete the folder to get working shields back.
+- **Visual-only version (automatic for RSS / RO / RP-1, optional for everyone else):**
+  - With **Realism Overhaul (RO), RP-1 or Real Solar System (RSS)** installed (including via CKAN), `Patches/VisualOnly_RO.cfg` automatically switches the shields to visual-only mode (no ablator, no cost, no thermal protection — same 3D tiles, glow and weathering; `RSSROConfig = True` / `RP0conf = true`).
+  - On a normal install this is **not enabled by default**, but anyone can opt in by copying `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData` (needs ModuleManager). KSP counts at least 0.1 kg per part. Crafts work with both versions; delete the folder to get working shields back.
 - **Cockpits and capsules:**
   - New ready-made covers for the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can, for the stock and ReStock models. The tiles run in rings around the capsule; windows and hatch stay clear.
   - These capsules also offer **Edge style** (**Shuttle RCC** or **Classic**), and their tile size, joint and thickness stay adjustable.

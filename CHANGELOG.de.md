@@ -9,7 +9,7 @@ Ein ganzes Schiff mit wenigen Klicks bekacheln, Schilde mit einem Fünftel des G
 - **Autokacheln und das neue Kachelfenster:**
   - **Autokacheln** findet die freie Unterseite von Rumpf und Flügeln und bringt alle Schilde in einem Schritt an. Was frei bleiben soll, wählst du vorher ab; Strg+Z entfernt alle neuen Schilde auf einmal.
   - **Automatisch**, **Hallenboden** und **Umkehren** bestimmen die Schutzseite. Symmetrische Teile bekommen gleiche Schilde, aufrecht stehende Raketen werden an einer Seite bekachelt und Finnen unter dem Bauch auf beiden Seiten.
-  - **Bearbeiten** ändert ein Schild, seine **Symmetrie**-Gruppe, **Gleicher Typ**, **Alle Schilde** oder eine beliebige Auswahl per Häkchen. Das ersetzt die alten Knöpfe, die Einstellungen aufs ganze Schiff kopierten.
+  - **Bearbeiten** ändert ein Schild, seine **Symmetrie**-Gruppe, **Gleicher Typ**, **Alle Schilde** oder eine beliebige Auswahl per Häkchen. Regler rasten standardmässig genau in die sichtbaren Kästchen-Schritte ein (z. B. 25 mm Kachelgrösse, 5 % bedeckte Höhe, 10° Umgriff, 15° Winkel); mit **Shift** lassen sich feine Zwischenwerte einstellen. Das ersetzt die alten Knöpfe, die Einstellungen aufs ganze Schiff kopierten.
   - **Vorlagen** lassen sich speichern, über die Zwischenablage teilen und als Standard für neue Schilde festlegen.
   - Das Rechtsklick-Menü ist kürzer: Muster, Kachelart, Kachelgrösse, Dicke, Carbon-Rand, Umgriff und bedeckte Höhe. **Hitzekachel-Fenster öffnen** führt zum Rest.
 - **Gewicht und Ablator:**
@@ -21,9 +21,9 @@ Ein ganzes Schiff mit wenigen Klicks bekacheln, Schilde mit einem Fünftel des G
   - Mit FAR werden Frachtraumtüren als Türen erkannt, ihre Kacheln bewegen sich also mit.
   - In der Stock-Aerodynamik erzeugt das Schild-Teil keinen eigenen Widerstand oder Rumpfauftrieb, und seine Kacheln vergrössern die prozeduralen Drag-Cubes der bedeckten Teile nicht mehr.
   - **Auftrieb und Ruder protokollieren** im Flugmenü schreibt den Zustand aller Auftriebsflächen in KSP.log.
-- **Rein optische Version (optional):**
-  - Kopiere `optional/AblatorDecals_VisualOnly` aus der ZIP nach `GameData` (braucht ModuleManager). Die Schilde haben dann keinen Ablator, keine Kosten und keinen Schutz, glühen und verwittern aber weiterhin. KSP rechnet mindestens 0,1 kg pro Teil.
-  - Schiffe funktionieren mit beiden Versionen. Lösche den Ordner, um wieder schützende Schilde zu haben.
+- **Rein optische Version (automatisch für RSS / RO / RP-1, optional für alle anderen):**
+  - Mit **Realism Overhaul (RO), RP-1 oder Real Solar System (RSS)** (auch über CKAN) schaltet `Patches/VisualOnly_RO.cfg` die Schilde automatisch in den rein optischen Modus (kein Ablator, keine Kosten, kein Hitzeschutz — aber 3D-Kacheln, Glühen und Verwitterung; `RSSROConfig = True` / `RP0conf = true`).
+  - In normalen Spielständen ist das **nicht standardmässig aktiv**, lässt sich aber von jedem optional über `optional/AblatorDecals_VisualOnly` aus der ZIP in `GameData` aktivieren (braucht ModuleManager). KSP rechnet mindestens 0,1 kg pro Teil. Schiffe funktionieren mit beiden Versionen; lösche den Ordner für schützende Schilde.
 - **Cockpits und Kapseln:**
   - Neue fertige Hüllen für die Kapseln Mk1, Mk2 und Mk1-3 und die Mk1-Landekapsel, je für das Stock- und das ReStock-Modell. Die Kacheln laufen in Ringen um die Kapsel; Fenster und Luke bleiben frei.
   - Diese Kapseln haben auch den **Kantenstil** (**Shuttle-RCC** oder **Klassisch**). Kachelgrösse, Fuge und Dicke bleiben dort einstellbar.

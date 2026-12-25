@@ -11,22 +11,32 @@ The texts for 1.0 are in the git history of this file (tag `v1.0.1`).
 
 ## 2. GitHub Release Notes (`v1.13.0`), also for the SpaceDock Changelog
 
-**Title:** `Procedural Tiled Heatshield 1.13.0`
+**Title:** `v1.13.0 — Major Update: Auto-Tile, RCC Carbon Edges, Capsule Covers & More`
 
 ```markdown
-Tile a whole craft in a few clicks, shields at a fifth of the weight, working lift and drag with FAR, and covers for capsules.
+A major new update: tile an entire spaceplane in one click with **Auto-Tile**, wrap wings and noses in **RCC carbon leading edges**, and enjoy working lift and drag with **Ferram Aerospace Research (FAR)**. Shields are also five times lighter, capsules get fitted covers, and both tiling quality and reentry visuals got a major upgrade.
 
-- **Auto-tile:** finds the exposed underside and tiles hull, wings and flaps in one step. New tile window with presets; Ctrl+Z removes everything at once.
-- **FAR fixed (#2):** crafts with a shield have lift and drag again.
-- **Weight:** shields weigh about a fifth of what they did, with the same protection.
-- **Carbon edges (RCC):** redone on wings, fins, nose cones and cockpits.
-- **Capsules:** covers for the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can, stock and ReStock.
-- **Glow and weathering:** the whole underside glows evenly in orange with a soft halo, and every reentry that makes the tiles glow leaves marks.
-- **Performance:** auto-tile and loading a tiled craft take less than half the time in the editor, loading into flight is 2 to 3.5 times as fast (measured on one PC), and there are far fewer colliders.
-- **Waterfall (#4):** plumes are no longer tiled.
-- **Visual-only version (optional, needs ModuleManager):** no ablator, no cost, no protection, same looks.
+### Added
+- **Auto-Tile & new Heat Tiles window:** detects exposed undersides and tiles hulls, wings and flaps in one step, with presets, multi-shield editing, snapping sliders (hold Shift for fine control) and single-step Ctrl+Z undo.
+- **RCC carbon leading edges:** automatic reinforced carbon edges along wings, fins, nose cones and cockpits, wrapping cleanly around wing corners and across parts.
+- **Capsule covers:** pre-made covers for the Mk1, Mk2 and Mk1-3 command pods and the Mk1 lander can (Stock and ReStock), keeping windows clear.
+- **Visual-only version (automatic for RSS / RO / RP-1, optional for everyone else):** if you have **Realism Overhaul (RO), RP-1, or Real Solar System (RSS)** installed (including via CKAN), the mod automatically switches to visual-only mode (no ablator, no cost, no thermal protection — same 3D tiles, glow and weathering). On a normal KSP install this is **not enabled by default**, but anyone can opt in by copying `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData` (needs ModuleManager).
+- **Ablator capacity slider:** adjust ablator reserve (5–100%) independently of tile thickness to trade protection for mass.
 
-**Install:** delete the old `GameData/AblatorDecals` folder, then copy the new one from the ZIP. No dependencies. This version comes directly after 1.0.1; from now on the release number is the same as the one inside the mod. Crafts and saves from older versions still load.
+### Fixed & Improved
+- **Better tiling & coverage:** much cleaner tiling across fuselages, wings, flaps, nose cones, intakes and attachments — eliminating bright part seams, bare strips between windows, and crumpled wing/strake corners.
+- **Improved reentry visuals:** the entire underside now glows evenly in orange with a soft halo across part seams, and every reentry that makes the tiles glow leaves wind-aligned weathering marks.
+- **FAR fixed (#2):** tiled crafts have full lift and drag again, and cargo bay doors animate properly with FAR installed.
+- **Shield weight & aerodynamics:** shields now weigh about a fifth of what they did (with the same thermal protection) and add no unintended drag cubes.
+- **Performance & colliders:** auto-tile and editor loading take less than half the time, loading into flight is 2–3.5× faster, and there are far fewer flight colliders.
+- **Waterfall (#4):** engine and RCS plumes are no longer tiled.
+
+### Good to know & Coming next
+- **RCC on straight/non-wing parts:** RCC works well on wings and fins, but can still show occasional visual bugs on straight or non-wing parts — you can simply toggle **Carbon edge (RCC)** to **Off** on any shield where it looks odd.
+- **Planned for future updates:** dedicated thermal balancing for RO / RP-1 / RSS, triangular tile variants, and independent front/rear coverage height for sloped fuselages.
+- **Made with AI assistance:** like v1.0, this mod was developed with AI assistance — directed, tested and tuned in-game.
+
+**Install:** delete the old `GameData/AblatorDecals` folder, then copy the new one from the ZIP. No dependencies. This version comes directly after 1.0.1; from now on the release number matches the internal mod version. Older crafts and saves still load.
 
 Full list and known limits: [CHANGELOG.md](https://github.com/timduebi/Procedural-Tiled-Heatshields/blob/main/CHANGELOG.md)
 ```
@@ -50,11 +60,11 @@ Cover spaceplanes and capsules in real 3D heat tiles: auto-tile, carbon edges, w
 - **Covers** for the Mk1, Mk2 and Mk3 cockpits, the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can. Windows stay clear.
 - **Moving parts:** tiles move along with bay doors, elevons, gear doors and docking port shields.
 - **Real ablator**, an even reentry glow, and scorch marks afterwards.
-- **Visual-only version** as an optional folder in the ZIP (needs ModuleManager).
+- **Visual-only version** (automatic with **Realism Overhaul / RP-1 / Real Solar System**, including via CKAN; optional via `optional/AblatorDecals_VisualOnly` for everyone else, needs ModuleManager).
 
-**Install:** copy `GameData/AblatorDecals` into your GameData folder (delete the old one first). No dependencies, KSP 1.12.x. Optional support for B9PartSwitch, Community Tech Tree, Deadly Reentry, FAR, VAB Organizer and TexturesUnlimited/Resurfaced.
+**Install:** copy `GameData/AblatorDecals` into your GameData folder (delete the old one first). No dependencies, KSP 1.12.x. Optional support for B9PartSwitch, Community Tech Tree, Deadly Reentry, Ferram Aerospace Research (FAR), VAB Organizer and TexturesUnlimited/Resurfaced.
 
-It is made for spaceplanes first, unusual shapes can still look odd. Made with AI assistance. Please report bugs on [GitHub](https://github.com/timduebi/Procedural-Tiled-Heatshields/issues) or in the [forum thread](https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/).
+It is made for spaceplanes first — RCC edges work well on wings and fins, though straight or unusual parts can occasionally show visual glitches (you can simply turn RCC off per shield). Made with AI assistance. Please report bugs on [GitHub](https://github.com/timduebi/Procedural-Tiled-Heatshields/issues) or in the [forum thread](https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-heatshield-v10-procedural-3d-thermal-protection-tiles-for-spaceplanes-more/).
 
 License: MIT
 ```
@@ -118,7 +128,7 @@ Hey everyone! Version 1.13 of **Procedural Tiled Heatshield** is out. You get re
 - **Covers for capsules**, clear windows, and hot tiles with a soft halo.
 - **Weathering:** every reentry that makes the tiles glow leaves marks. The lee side stays clean.
 - **Faster:** auto-tile, loading a craft and loading into flight take half the time or less.
-- There is also an **optional visual-only version**: no ablator, no cost, only the looks (needs ModuleManager).
+- There is also an **optional visual-only version** (not enabled by default, needs ModuleManager): an extra folder in the ZIP (`optional/AblatorDecals_VisualOnly`) makes the shields purely visual — no ablator, no cost, no thermal protection. Made for **RSS / RO / RP-1**, and usable by anyone in a normal save too.
 
 Older crafts and saves still load.
 

@@ -635,7 +635,8 @@ namespace AblatorDecals
             }
             if (dragging == o && (e.type == EventType.MouseDrag || e.type == EventType.MouseDown))
             {
-                pending = o.Snap(Mathf.Lerp(o.Min, o.Max, (e.mousePosition.x - r.x - 4) / (r.width - 8)));
+                bool fine = e.shift || Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                pending = o.Snap(Mathf.Lerp(o.Min, o.Max, (e.mousePosition.x - r.x - 4) / (r.width - 8)), !fine);
                 e.Use();
             }
             if (dragging == o) value = pending;
@@ -658,7 +659,12 @@ namespace AblatorDecals
             }
             if (can)
             {
-                for (float x = 10; x < r.width - 2; x += 10) Box(new Rect(r.x + x, r.y + 10, 2, 8), Black);
+                float firstTick = (float)Math.Floor(o.Min / o.CoarseStep) * o.CoarseStep + o.CoarseStep;
+                for (float tick = firstTick; tick < o.Max - o.CoarseStep * 0.25f; tick += o.CoarseStep)
+                {
+                    float tx = Mathf.InverseLerp(o.Min, o.Max, tick) * (r.width - 8) + 3f;
+                    if (tx > 2f && tx < r.width - 4f) Box(new Rect(r.x + tx, r.y + 10, 2, 8), Black);
+                }
                 if (bipolar) Box(new Rect(r.x + zero - 0.5f, r.y + 7, 1, 14), Edge);
             }
             if (value != null && can)

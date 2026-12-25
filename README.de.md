@@ -17,15 +17,15 @@ Thermisch funktioniert das Decal wie ein echtes Ablator-Hitzeschild: Es fängt K
 ## In-Game Screenshots
 
 <p align="center">
-  <img src="media/shot_01_reentry_dusk.jpg" alt="Wiedereintritt in der Dämmerung" width="100%" />
+  <img src="media/shot_01_reentry_dusk.jpg" alt="Wiedereintritts-Glühen über Kerbin" width="100%" />
 </p>
 
 | | |
 |---|---|
-| ![Autokacheln: vorher](media/shot_02_autotile_before.jpg)<br>*Autokacheln: vorher* | ![Autokacheln: nach einem Klick](media/shot_03_autotile_after.jpg)<br>*Autokacheln: nach einem Klick* |
-| ![Carbon-Kanten (RCC)](media/shot_04_rcc_edges.jpg)<br>*Carbon-Kanten (RCC)* | ![Mk3-Cockpit-Abdeckung mit freien Fenstern](media/shot_05_cockpit_windows.jpg)<br>*Mk3-Cockpit-Abdeckung mit freien Fenstern* |
-| ![Gekachelte Unterseite bei Tageslicht](media/shot_06_belly_day.jpg)<br>*Gekachelte Unterseite bei Tageslicht* | ![Wiedereintritt eines grösseren Schiffs](media/shot_08_reentry_complex.jpg)<br>*Wiedereintritt eines grösseren Schiffs* |
-| ![Vor dem ersten Wiedereintritt](media/shot_09_fresh.jpg)<br>*Vor dem ersten Wiedereintritt* | ![Dasselbe Schiff nach drei Wiedereintritten](media/shot_10_weathered.jpg)<br>*Dasselbe Schiff nach drei Wiedereintritten* |
+| ![Autokacheln: vorher](media/shot_02_autotile_before.jpg)<br>*Autokacheln: vorher* | ![Autokacheln: nach einem Klick](media/shot_03_autotile_after.jpg)<br>*Autokacheln: nach einem Klick (Kachelfenster & Rechtsklick-Menü)* |
+| ![Carbon-Kanten (RCC)](media/shot_04_rcc_edges.jpg)<br>*Carbon-Kanten (RCC) und Quadrat-Kacheln* | ![RCC-Ecke am Flügel](media/shot_04b_rcc_corner.jpg)<br>*RCC läuft sauber um die Flügelecke bis auf die Oberseite* |
+| ![Vor dem ersten Wiedereintritt](media/shot_09_fresh.jpg)<br>*Vor dem ersten Wiedereintritt* | ![Dasselbe Schiff nach dem Wiedereintritt](media/shot_10_weathered.jpg)<br>*Dasselbe Schiff nach dem Wiedereintritt (Verwitterungsstreifen)* |
+| ![Mk3-Cockpit-Abdeckung mit freien Fenstern](media/shot_05_cockpit_windows.jpg)<br>*Mk3-Cockpit-Abdeckung mit freien Fenstern* | ![Wiedereintritt eines grösseren Schiffs](media/shot_08_reentry_complex.jpg)<br>*Wiedereintritt eines grösseren Schiffs* |
 
 ---
 
@@ -78,7 +78,7 @@ Vorgefertigte Hüllen halten Fenster (und Mk2-RCS-Düsen) frei: an Mk1-, Mk2- un
 2. Den Ordner `GameData/AblatorDecals` in dein KSP-`GameData`-Verzeichnis kopieren.
 3. **Keine Pflicht-Abhängigkeiten** (läuft direkt auf KSP 1.12.x).
 
-> **Rein optische Version (optional):** Kopiere `optional/AblatorDecals_VisualOnly` aus der ZIP nach `GameData`, neben `AblatorDecals` (braucht ModuleManager). Die Schilde haben dann keinen Ablator, keine Kosten und keinen Schutz, glühen und verwittern aber weiterhin. Lösche den Ordner, um wieder schützende Schilde zu haben; Schiffe funktionieren mit beiden Versionen.
+> **Rein optische Version (automatisch für RSS / RO / RP-1, optional für alle anderen):** Wenn **Realism Overhaul (RO), RP-1 oder Real Solar System (RSS)** installiert ist (auch über CKAN), schaltet ModuleManager die Schilde automatisch in den rein optischen Modus (kein Ablator, keine Kosten, kein Hitzeschutz — aber volle 3D-Kacheln, Glühen und Verwitterung). In einem normalen KSP-Spielstand ist das **nicht standardmässig aktiv**, lässt sich aber von jedem optional nutzen, indem `optional/AblatorDecals_VisualOnly` aus der ZIP neben `AblatorDecals` nach `GameData` kopiert wird (braucht ModuleManager). Lösche den Ordner, um wieder schützende Schilde zu haben; Schiffe funktionieren mit beiden Versionen.
 
 > **Optionale Patches inklusive:** [B9PartSwitch](https://github.com/blowfishpro/B9PartSwitch), **Community Tech Tree** (`heatManagementSystems`), **Deadly Reentry**, **FAR**, **VAB Organizer** sowie **TexturesUnlimited / Resurfaced** (PBR). Getestet mit Stock, Making History, ReStock/ReStockPlus, SSPX und Near Future.
 
@@ -106,7 +106,8 @@ Vorgefertigte Hüllen halten Fenster (und Mk2-RCS-Düsen) frei: an Mk1-, Mk2- un
 - **Carbon-Rand (RCC)** läuft bei einer vollständigen Flügelabdeckung ab 90° Umgriff über die freie Kante bis auf die Gegenseite. An bündig anschliessenden Flügeln und versenkten Wurzeln bleibt die Naht frei. Bei 100° bleibt die Mitte der Oberseite in der ursprünglichen Lackierung. Für beide Seiten wähle 180°.
 - Bei intakter Vollabdeckung liegt dunkles Fugenmaterial unter den Kacheln. Für eine geschlossene Fläche stelle **Fehlende Kacheln** auf 0. Fenster, Einlassöffnungen und der Frachtraum bleiben frei.
 - **Teile auf Kacheln setzen:** Teile, die du später anbringst (Decoupler, Fahrwerk, RCS, Lampen), kleben am Rumpf darunter und werden um die Kacheldicke nach aussen geschoben, sitzen also auf den Kacheln. Um den Fuss von Teilen, die direkt am Rumpf sitzen, werden die Kacheln ausgespart.
-- **Bekannte Grenzen:** Ein Schild direkt auf einem Triebwerk, Fahrwerk oder Radiator sieht nicht gut aus. Ausklappbare Solarpanels, Rover-Räder, festes Fahrwerk und Landebeine bleiben frei, und Autokacheln lässt Verkleidungen und runde Radialtanks aus. An einzelnen Teilen bleiben kleine blanke Stellen, siehe [Changelog](CHANGELOG.de.md).
+- **Bekannte Grenzen:** Ein Schild direkt auf einem Triebwerk, Fahrwerk oder Radiator sieht nicht gut aus. **Carbon-Kanten (RCC)** funktionieren an Flügeln und Flossen gut, können an geraden oder anderen Teilen aber vereinzelt noch Grafikfehler zeigen — dort lässt sich **Carbon-Rand (RCC)** einfach auf **Aus** stellen. Ausklappbare Solarpanels, Rover-Räder, festes Fahrwerk und Landebeine bleiben frei, und Autokacheln lässt Verkleidungen und runde Radialtanks aus. An einzelnen Teilen bleiben kleine blanke Stellen, siehe [Changelog](CHANGELOG.de.md).
+- **Geplant für kommende Updates:** eigenes Thermal-Balancing für RO / RP-1 / RSS (läuft bis dahin automatisch im rein optischen Modus), dreieckige Kachelvarianten sowie getrennte Abdeckhöhe vorne und hinten für schräge Rümpfe.
 
 ---
 

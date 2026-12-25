@@ -17,15 +17,15 @@ Thermally, the decal works as a real ablative heat shield: it absorbs windward c
 ## In-Game Screenshots
 
 <p align="center">
-  <img src="media/shot_01_reentry_dusk.jpg" alt="Reentry at dusk" width="100%" />
+  <img src="media/shot_01_reentry_dusk.jpg" alt="Reentry glow over Kerbin" width="100%" />
 </p>
 
 | | |
 |---|---|
-| ![Auto-tile: before](media/shot_02_autotile_before.jpg)<br>*Auto-tile: before* | ![Auto-tile: after one click](media/shot_03_autotile_after.jpg)<br>*Auto-tile: after one click* |
-| ![Carbon leading edges (RCC)](media/shot_04_rcc_edges.jpg)<br>*Carbon leading edges (RCC)* | ![Mk3 cockpit cover, windows clear](media/shot_05_cockpit_windows.jpg)<br>*Mk3 cockpit cover, windows clear* |
-| ![Tiled belly in daylight](media/shot_06_belly_day.jpg)<br>*Tiled belly in daylight* | ![Reentry of a larger craft](media/shot_08_reentry_complex.jpg)<br>*Reentry of a larger craft* |
-| ![Before the first reentry](media/shot_09_fresh.jpg)<br>*Before the first reentry* | ![The same craft after three reentries](media/shot_10_weathered.jpg)<br>*The same craft after three reentries* |
+| ![Auto-tile: before](media/shot_02_autotile_before.jpg)<br>*Auto-tile: before* | ![Auto-tile: after one click](media/shot_03_autotile_after.jpg)<br>*Auto-tile: after one click (tile window & right-click menu)* |
+| ![Carbon leading edges (RCC)](media/shot_04_rcc_edges.jpg)<br>*Carbon leading edges (RCC) and square tiles* | ![RCC corner wrap](media/shot_04b_rcc_corner.jpg)<br>*RCC wrapping cleanly around wing corners* |
+| ![Before the first reentry](media/shot_09_fresh.jpg)<br>*Before the first reentry* | ![The same craft after reentry](media/shot_10_weathered.jpg)<br>*The same craft after reentry (wind-aligned weathering)* |
+| ![Mk3 cockpit cover, windows clear](media/shot_05_cockpit_windows.jpg)<br>*Mk3 cockpit cover, windows clear* | ![Reentry of a larger craft](media/shot_08_reentry_complex.jpg)<br>*Reentry of a larger craft* |
 
 ---
 
@@ -78,7 +78,7 @@ Pre-made covers keep windows (and Mk2 RCS nozzles) clear on the Mk1, Mk2, and Mk
 2. Copy the `GameData/AblatorDecals` folder into your KSP `GameData` directory.
 3. **No dependencies required** (KSP 1.12.x standalone).
 
-> **Visual-only version (optional):** Copy `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData`, next to `AblatorDecals` (needs ModuleManager). The shields then have no ablator, no cost and no protection, but still glow and weather. Delete the folder to get working shields back; crafts work with both.
+> **Visual-only version (automatic for RSS / RO / RP-1, optional for everyone else):** If **Realism Overhaul (RO), RP-1, or Real Solar System (RSS)** is installed (including via CKAN), ModuleManager automatically switches the shields to visual-only mode (no ablator, no cost, no thermal protection — same 3D tiles, reentry glow and weathering). On a normal KSP install this is **not enabled by default**, but anyone can opt in by copying `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData`, next to `AblatorDecals` (needs ModuleManager). Delete the folder to get working shields back; crafts work with both.
 
 > **Optional integrations included:** [B9PartSwitch](https://github.com/blowfishpro/B9PartSwitch) (color-swatch switchers), **Community Tech Tree** (`heatManagementSystems`), **Deadly Reentry**, **FAR**, **VAB Organizer**, and **TexturesUnlimited / Resurfaced** (PBR shaders). Tested with Stock, Making History, ReStock/ReStockPlus, SSPX, and Near Future parts.
 
@@ -106,7 +106,8 @@ Pre-made covers keep windows (and Mk2 RCS nozzles) clear on the Mk1, Mk2, and Mk
 - **RCC** on a whole wing at 90° wrap or more follows the exposed edge onto the opposite side. Flush wing joints and buried roots stay clear. At 100° the centre of the upper deck retains its original finish. Use 180° for both sides.
 - A recessed dark layer closes seams under intact whole-part covers. Set missing tiles to zero for uninterrupted coverage. Windows, intake openings and cargo interiors remain clear.
 - **Attaching parts onto tiles:** Parts you add later (decouplers, gear, RCS, lights) attach to the hull underneath and shift outward by the tile thickness, so they sit on top of the tiles. Tiles are cut out around the foot of parts that sit directly on the hull.
-- **Known limits:** A shield placed directly on an engine, landing gear or radiator does not look good. Folding solar panels, rover wheels, fixed gear and landing legs stay bare, and Auto-tile skips fairings and round radial tanks. A few parts keep small bare spots, see the [changelog](CHANGELOG.md).
+- **Known limits:** A shield placed directly on an engine, landing gear or radiator does not look good. **Carbon edges (RCC)** work well on wings and fins, but can occasionally still show visual glitches on straight or non-wing parts — simply switch **Carbon edge (RCC)** to **Off** on that shield if needed. Folding solar panels, rover wheels, fixed gear and landing legs stay bare, and Auto-tile skips fairings and round radial tanks. A few parts keep small bare spots, see the [changelog](CHANGELOG.md).
+- **Planned for future updates:** dedicated thermal balancing for RO / RP-1 / RSS (currently handled via automatic visual-only mode), triangular tile variants, and independent front/rear coverage height for sloped fuselages.
 
 ---
 

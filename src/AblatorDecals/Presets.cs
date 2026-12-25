@@ -15,29 +15,29 @@ namespace AblatorDecals
     {
         internal readonly string Key, Default, Unit;
         internal readonly TileGroup Group;
-        internal readonly float Min, Max, Step, Scale;
+        internal readonly float Min, Max, Step, CoarseStep, Scale;
         internal readonly string[] Choices;
         internal bool Numeric => Step > 0;
         internal static readonly TileOption[] All =
         {
             new TileOption("pattern", TileGroup.Look, "Hex", "Square", "Brick"),
             new TileOption("finish", TileGroup.Look, "Black"),
-            new TileOption("tileSize", TileGroup.Look, 100, 30, 500, 5, "mm"),
-            new TileOption("tileGap", TileGroup.Look, 0, 0, 20, .5f, "mm"),
-            new TileOption("patternAngle", TileGroup.Look, 0, -90, 90, 5, "°"),
-            new TileOption("weathering", TileGroup.Look, 0, 0, 100, 5, "%"),
-            new TileOption("tileLoss", TileGroup.Look, 0, 0, 20, 1, "%"),
+            new TileOption("tileSize", TileGroup.Look, 100, 30, 500, 5, 25, "mm"),
+            new TileOption("tileGap", TileGroup.Look, 0, 0, 20, .5f, 1, "mm"),
+            new TileOption("patternAngle", TileGroup.Look, 0, -90, 90, 1, 15, "°"),
+            new TileOption("weathering", TileGroup.Look, 0, 0, 100, 1, 5, "%"),
+            new TileOption("tileLoss", TileGroup.Look, 0, 0, 20, 1, 1, "%"),
             new TileOption("cockpitShape", TileGroup.Shape, "True", "False"),
             new TileOption("hullForm", TileGroup.Shape, "Auto", "Cylinder", "Exact"),
-            new TileOption("maxWrap", TileGroup.Shape, 100, 10, 180, 1, "°"),
-            new TileOption("coverHeight", TileGroup.Shape, 100, 1, 100, 1, "%"),
+            new TileOption("maxWrap", TileGroup.Shape, 100, 10, 180, 1, 10, "°"),
+            new TileOption("coverHeight", TileGroup.Shape, 100, 1, 100, 1, 5, "%"),
             new TileOption("keepHatches", TileGroup.Shape, "True", "False"),
             new TileOption("keepWindows", TileGroup.Shape, "True", "False"),
             new TileOption("tileSolar", TileGroup.Shape, "True", "False"),
             new TileOption("rccMode", TileGroup.Edge, "Auto", "On", "Off"),
             new TileOption("cockpitEdgeStyle", TileGroup.Edge, "True", "False"),
-            new TileOption("thickness", TileGroup.Protection, 25, 5, 300, 1, "mm"),
-            new TileOption("capacity", TileGroup.Protection, 100, 5, 100, 5, "%"),
+            new TileOption("thickness", TileGroup.Protection, 25, 5, 300, 1, 25, "mm"),
+            new TileOption("capacity", TileGroup.Protection, 100, 5, 100, 1, 5, "%"),
             new TileOption("tileShedding", TileGroup.Protection, "False", "True")
         };
 
@@ -51,7 +51,7 @@ namespace AblatorDecals
             others.CopyTo(Choices, 1);
         }
 
-        private TileOption(string key, TileGroup group, float initial, float min, float max, float step, string unit)
+        private TileOption(string key, TileGroup group, float initial, float min, float max, float step, float coarseStep, string unit)
         {
             Key = key;
             Group = group;
@@ -60,6 +60,7 @@ namespace AblatorDecals
             Min = min;
             Max = max;
             Step = step;
+            CoarseStep = coarseStep;
             Default = Number(initial / Scale);
         }
 
@@ -70,10 +71,22 @@ namespace AblatorDecals
             float.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
             && !float.IsNaN(value) && !float.IsInfinity(value);
 
-        internal string Snap(float displayed)
+        internal string Snap(float displayed, bool coarse = false)
         {
             float clamped = Math.Max(Min, Math.Min(Max, displayed));
-            return Number((Min + (float)Math.Round((clamped - Min) / Step, MidpointRounding.AwayFromZero) * Step) / Scale);
+            float snapped;
+            if (coarse && CoarseStep > Step)
+            {
+                snapped = (float)Math.Round(clamped / CoarseStep, MidpointRounding.AwayFromZero) * CoarseStep;
+                snapped = Math.Max(Min, Math.Min(Max, snapped));
+            }
+            else
+            {
+                snapped = Min + (float)Math.Round((clamped - Min) / Step, MidpointRounding.AwayFromZero) * Step;
+                snapped = Math.Max(Min, Math.Min(Max, snapped));
+            }
+            if (Math.Abs(snapped) < 1e-6f) snapped = 0f;
+            return Number(snapped / Scale);
         }
 
         internal string Validate(string value)
