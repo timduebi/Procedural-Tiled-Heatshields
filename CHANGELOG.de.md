@@ -2,7 +2,7 @@ Sprache: [English](CHANGELOG.md) | **Deutsch**
 
 # Changelog
 
-## 1.13.0 (2026-12-24)
+## 2.0.0 (2026-12-25)
 
 Ein ganzes Schiff mit wenigen Klicks bekacheln, Schilde mit einem Fünftel des Gewichts, funktionierender Auftrieb und Widerstand mit FAR und Hüllen für Kapseln. Ältere Schiffe und Spielstände laden weiterhin und werden automatisch umgerechnet.
 

@@ -2,7 +2,7 @@ Language: **English** | [Deutsch](CHANGELOG.de.md)
 
 # Changelog
 
-## 1.13.0 (2026-12-24)
+## 2.0.0 (2026-12-25)
 
 Tile a whole craft in a few clicks, shields at a fifth of the weight, working lift and drag with FAR, and covers for capsules. Older crafts and saves still load and are converted automatically.
 

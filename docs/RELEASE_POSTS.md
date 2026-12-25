@@ -1,23 +1,23 @@
-# Release Posts & Publishing Guide: Procedural Tiled Heatshield 1.13.0
+# Release Posts & Publishing Guide: Procedural Tiled Heatshield 2.0.0
 
 The texts for 1.0 are in the git history of this file (tag `v1.0.1`).
 
 ## 1. Order
 
-1. **GitHub Release:** tag `v1.13.0`, attach `dist/AblatorDecals-1.13.0.zip`, text from section 2. Push `main` first: KSP-AVC reads the version number from the repository.
-2. **[SpaceDock](https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield):** upload the same ZIP as version `1.13.0`, changelog from section 2, description from section 3. CKAN picks it up from there.
+1. **GitHub Release:** tag `v2.0.0`, attach `dist/AblatorDecals-2.0.0.zip`, text from section 2. Push `main` first: KSP-AVC reads the version number from the repository.
+2. **[SpaceDock](https://spacedock.info/mod/4884/Procedural%20Tiled%20Heatshield):** upload the same ZIP as version `2.0.0`, changelog from section 2, description from section 3. CKAN picks it up from there.
 3. **KSP Forum:** replace the first post and the title, then write a reply (section 4).
 4. **Reddit:** section 5.
 
-## 2. GitHub Release Notes (`v1.13.0`), also for the SpaceDock Changelog
+## 2. GitHub Release Notes (`v2.0.0`), also for the SpaceDock Changelog
 
-**Title:** `v1.13.0 — Major Update: Auto-Tile, RCC Carbon Edges, Capsule Covers & More`
+**Title:** `v2.0.0 — Major Update: New Heat Tiles Editor, Auto-Tile, RCC Carbon Edges & More`
 
 ```markdown
-A major new update: tile an entire spaceplane in one click with **Auto-Tile**, wrap wings and noses in **RCC carbon leading edges**, and enjoy working lift and drag with **Ferram Aerospace Research (FAR)**. Shields are also five times lighter, capsules get fitted covers, and both tiling quality and reentry visuals got a major upgrade.
+A major new update: open the brand-new **Heat Tiles editor window** to tile an entire spaceplane in one click with **Auto-Tile**, wrap wings and noses in **RCC carbon leading edges**, and enjoy working lift and drag with **Ferram Aerospace Research (FAR)**. Shields are also five times lighter, capsules get fitted covers, and both tiling quality and reentry visuals got a major upgrade.
 
 ### Added
-- **Auto-Tile & new Heat Tiles window:** detects exposed undersides and tiles hulls, wings and flaps in one step, with presets, multi-shield editing, snapping sliders (hold Shift for fine control) and single-step Ctrl+Z undo.
+- **New Heat Tiles editor window & Auto-Tile:** detects exposed undersides and tiles hulls, wings and flaps in one step, with presets, multi-shield editing, snapping sliders (hold Shift for fine control) and single-step Ctrl+Z undo.
 - **RCC carbon leading edges:** automatic reinforced carbon edges along wings, fins, nose cones and cockpits, wrapping cleanly around wing corners and across parts.
 - **Capsule covers:** pre-made covers for the Mk1, Mk2 and Mk1-3 command pods and the Mk1 lander can (Stock and ReStock), keeping windows clear.
 - **Visual-only version (automatic for RSS / RO / RP-1, optional for everyone else):** if you have **Realism Overhaul (RO), RP-1, or Real Solar System (RSS)** installed (including via CKAN), the mod automatically switches to visual-only mode (no ablator, no cost, no thermal protection — same 3D tiles, glow and weathering). On a normal KSP install this is **not enabled by default**, but anyone can opt in by copying `optional/AblatorDecals_VisualOnly` from the ZIP into `GameData` (needs ModuleManager).
@@ -36,7 +36,7 @@ A major new update: tile an entire spaceplane in one click with **Auto-Tile**, w
 - **Planned for future updates:** dedicated thermal balancing for RO / RP-1 / RSS, triangular tile variants, and independent front/rear coverage height for sloped fuselages.
 - **Made with AI assistance:** like v1.0, this mod was developed with AI assistance — directed, tested and tuned in-game.
 
-**Install:** delete the old `GameData/AblatorDecals` folder, then copy the new one from the ZIP. No dependencies. This version comes directly after 1.0.1; from now on the release number matches the internal mod version. Older crafts and saves still load.
+**Install:** install directly via **CKAN**, or delete the old `GameData/AblatorDecals` folder and copy the new one from the ZIP. No dependencies. Older crafts and saves from 1.0.x still load automatically.
 
 Full list and known limits: [CHANGELOG.md](https://github.com/timduebi/Procedural-Tiled-Heatshields/blob/main/CHANGELOG.md)
 ```
@@ -54,7 +54,9 @@ Cover spaceplanes and capsules in real 3D heat tiles: auto-tile, carbon edges, w
 
 **Procedural Tiled Heatshield** covers your craft in real 3D heat tiles. It is a single part: put it on a hull, wing or cockpit and it builds tiles that follow the shape. They protect the craft during reentry, glow while they are hot and come home scorched.
 
-- **Auto-tile** finds the exposed underside and tiles it in one step.
+**New Heat Tiles Editor & Auto-Tile:** Open the dedicated **Heat Tiles** window from the VAB/SPH toolbar to detect and tile the whole exposed underside in one click (with single-step Ctrl+Z undo), edit multiple shields or symmetry groups together, manage presets, and adjust settings with snapping sliders. Available directly on **CKAN**, SpaceDock and GitHub.
+
+- **Auto-tile & new editor window** finds the exposed underside and tiles it in one step.
 - **Hexagons or squares** in black, plain ceramic or brushed steel.
 - **Carbon edges (RCC)** around wings, fins, nose cones and the cockpit nose.
 - **Covers** for the Mk1, Mk2 and Mk3 cockpits, the Mk1, Mk2 and Mk1-3 pods and the Mk1 lander can. Windows stay clear.
@@ -75,7 +77,7 @@ Thread: https://forum.kerbalspaceprogram.com/topic/232194-112x-procedural-tiled-
 
 **New thread title:**
 ```text
-[1.12.x] Procedural Tiled Heatshield v1.13.0: 3D Heat Tiles for Spaceplanes, Capsules & More
+[1.12.x] Procedural Tiled Heatshield v2.0.0 — 3D Heat Tiles for Spaceplanes, Capsules & More
 ```
 
 - **First post:** open [forum_post.html](forum_post.html) in the browser, select all (Ctrl+A), copy, and paste it over the old text. Then put the pictures under "Pictures" and "Animations" into one spoiler each (titles: `In-game screenshots` and `Moving parts and settings`).
